@@ -41,6 +41,7 @@ from jobs.db import (
     update_tailoring,
 )
 from jobs.digest import DueReminder, build_digest, list_due_reminders
+from jobs.digest_sponsor import annotate_csv, annotate_digest
 from jobs.docx_tailor import (
     build_tailored_docx,
     estimate_page_risk,
@@ -1233,6 +1234,34 @@ def _cmd_digest(args: argparse.Namespace) -> None:
     print(f"Last tailored: {result.momentum.last_tailored_at or 'none yet'}")
 
 
+def _cmd_check_digest(args: argparse.Namespace) -> None:
+    """Re-checks every company in a downloaded cloud-routine digest
+    (`UK_Job_Digest_*.md`) against the local sponsor register and writes an
+    annotated copy - the cloud run itself can't reach `sponsors.db`."""
+    path = Path(args.file)
+    if not path.is_file():
+        raise SystemExit(f"{path} not found.")
+    out_path = Path(args.out) if args.out else path.with_name(f"{path.stem}.checked{path.suffix}")
+
+    register_conn = connect_register(args.sponsor_db)
+    try:
+        annotate = annotate_csv if path.suffix.lower() == ".csv" else annotate_digest
+        annotated, results = annotate(path.read_text(encoding="utf-8-sig"), register_conn)
+    finally:
+        register_conn.close()
+
+    if not results:
+        raise SystemExit(f"No table with a 'Company' column found in {path} - nothing to check.")
+
+    _atomic_write_text(out_path, annotated)
+    counts: dict[str, int] = {}
+    for row in results:
+        counts[row.status] = counts.get(row.status, 0) + 1
+    print(f"Checked {len(results)} row(s) -> {out_path}")
+    for status, count in sorted(counts.items()):
+        print(f"  {status}: {count}")
+
+
 def _cmd_follow_up(args: argparse.Namespace) -> None:
     conn = connect(args.db)
     try:
@@ -1590,6 +1619,15 @@ def build_parser() -> argparse.ArgumentParser:
     set_employer_parser.add_argument("--sponsor-db", default=DEFAULT_SPONSOR_DB, help="Sponsor register SQLite db path")
     set_employer_parser.add_argument("--no-check", action="store_true", help="Set the name without re-running the sponsor check")
     set_employer_parser.set_defaults(func=_cmd_set_employer)
+
+    check_digest_parser = subparsers.add_parser(
+        "check-digest",
+        help="Check a downloaded cloud-routine digest (.md, or .csv exported from its Google Sheet) against the local sponsor register",
+    )
+    check_digest_parser.add_argument("file", help="Path to a UK_Job_Digest_* file (.md, or .csv exported from the Google Sheet)")
+    check_digest_parser.add_argument("--out", help="Output path (default: <file>.checked.md next to the input)")
+    check_digest_parser.add_argument("--sponsor-db", default=DEFAULT_SPONSOR_DB, help="Sponsor register SQLite db path")
+    check_digest_parser.set_defaults(func=_cmd_check_digest)
 
     list_parser = subparsers.add_parser("list", help="List stored jobs")
     list_parser.add_argument("--db", default=DEFAULT_DB, help="SQLite db path")
