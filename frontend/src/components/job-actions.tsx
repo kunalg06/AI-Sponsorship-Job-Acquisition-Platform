@@ -1,0 +1,212 @@
+"use client";
+import { useCallback, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
+import { api, ApiError, type GenResult } from "@/lib/api";
+import { useApi } from "@/lib/use-api";
+
+const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
+const KIND: Record<string, string> = { resume_docx: "Tailored resume (.docx)", resume_ats_txt: "ATS plain-text resume", cover_letter_docx: "Cover letter (.docx)" };
+
+function errText(e: unknown) {
+  return e instanceof ApiError ? `${e.message}${e.retryable ? " You can retry." : ""}` : "Unexpected error";
+}
+
+export function DocumentsCard({ jobId, onChange }: { jobId: number; onChange: () => void }) {
+  const history = useApi(useCallback(() => api.docHistory(jobId), [jobId]));
+  const [result, setResult] = useState<GenResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function generate(force: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await api.generateDocs(jobId, force));
+      await history.reload();
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardTitle>Documents</CardTitle>
+      <div className="flex gap-3">
+        <Button onClick={() => generate(false)} disabled={busy}>{busy ? "Generating... (usually under a minute)" : "Generate resume and cover letter"}</Button>
+        {result && <Button onClick={() => generate(true)} disabled={busy}>Regenerate (new version)</Button>}
+      </div>
+      {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+      {result && (
+        <div className="mt-3 space-y-2 text-sm" role="status">
+          <p><Badge tone={result.cached ? "neutral" : "ok"}>{result.cached ? "Unchanged inputs - reused saved version" : `Newly generated${result.seconds ? ` in ${result.seconds}s` : ""}`}</Badge></p>
+          <p className="text-muted-foreground">{result.notice}</p>
+          {result.warnings.map((w) => <p key={w} className="text-warning">{w}</p>)}
+          {result.portfolio_gaps.length > 0 && <p><strong>Skills the posting asks for that your resume does not show (nothing was invented):</strong> {result.portfolio_gaps.join(", ")}</p>}
+          {result.evidence_notes.length > 0 && <p><strong>Evidence notes:</strong> {result.evidence_notes.join("; ")}</p>}
+        </div>
+      )}
+      {history.data && history.data.length > 0 && (
+        <table className="mt-4 w-full text-left text-sm">
+          <thead className="text-xs text-muted-foreground"><tr><th className="py-1">File</th><th>Created</th><th>Model</th><th /></tr></thead>
+          <tbody>
+            {history.data.map((d) => (
+              <tr key={d.id} className="border-t border-border">
+                <td className="py-1.5">{KIND[d.kind] ?? d.kind}</td>
+                <td>{new Date(d.created_at).toLocaleString("en-GB")}</td>
+                <td className="text-muted-foreground">{d.model}</td>
+                <td><a className="text-primary underline" href={`/api/documents/${d.id}/download`}>Download</a></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {history.data && history.data.length === 0 && !result && <p className="mt-3 text-sm text-muted-foreground">No documents yet.</p>}
+    </Card>
+  );
+}
+
+export function OutreachCard({ jobId }: { jobId: number }) {
+  const list = useApi(useCallback(() => api.outreach(jobId), [jobId]));
+  const [channel, setChannel] = useState("linkedin_note");
+  const [name, setName] = useState("");
+  const [title, setTitle] = useState("");
+  const [purpose, setPurpose] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function draft() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.draftOutreach(jobId, { channel, contact_name: name, contact_title: title || null, purpose: purpose || null });
+      await list.reload();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardTitle>Outreach drafts (never sent automatically)</CardTitle>
+      <p className="mb-3 text-xs text-muted-foreground">Enter the contact yourself. Nothing is looked up, scraped or sent; copy a draft and send it yourself.</p>
+      <div className="grid gap-3 md:grid-cols-2">
+        <div>
+          <label htmlFor="o-name" className="mb-1 block text-xs text-muted-foreground">Contact name</label>
+          <input id="o-name" className={field} value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="o-title" className="mb-1 block text-xs text-muted-foreground">Contact title (optional)</label>
+          <input id="o-title" className={field} value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="o-channel" className="mb-1 block text-xs text-muted-foreground">Channel</label>
+          <select id="o-channel" className={field} value={channel} onChange={(e) => setChannel(e.target.value)}>
+            <option value="linkedin_note">LinkedIn connection note (300 characters max)</option>
+            <option value="email">Email</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="o-purpose" className="mb-1 block text-xs text-muted-foreground">Purpose (optional)</label>
+          <input id="o-purpose" className={field} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+        </div>
+      </div>
+      <div className="mt-3"><Button onClick={draft} disabled={busy || !name.trim()}>{busy ? "Drafting..." : "Draft message"}</Button></div>
+      {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+      <ul className="mt-4 space-y-3">
+        {list.data?.map((m) => (
+          <li key={m.id} className="rounded-lg border border-border p-3 text-sm">
+            <p className="mb-1 text-xs text-muted-foreground">{m.channel.replace("_", " ")} to {m.contact_name} - {m.char_count} characters - draft</p>
+            {m.message ? <p className="whitespace-pre-wrap">{m.message}</p> : <p className="text-warning">{m.write_failed ? "The draft file could not be saved." : "Draft file is missing."}</p>}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+export function ApplicationActions({ jobId, status, onChange }: { jobId: number; status: string | null; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function act(action: "applied" | "discarded") {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setApplication(jobId, action);
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardTitle>Application</CardTitle>
+      <p className="mb-3 text-sm">Status: <Badge tone={status === "applied" ? "ok" : "neutral"}>{status ?? "not applied"}</Badge></p>
+      <p className="mb-3 text-xs text-muted-foreground">Marking applied only records it here and starts day 3, 7 and 14 follow-up reminders. Nothing is submitted for you.</p>
+      <div className="flex gap-3">
+        <Button onClick={() => act("applied")} disabled={busy || status === "applied"}>I applied</Button>
+        <Button onClick={() => act("discarded")} disabled={busy || status === "discarded"}>Discard</Button>
+      </div>
+      {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+    </Card>
+  );
+}
+
+const NEEDS_OVERRIDE = new Set([null, "not_found", "cannot_verify", "fuzzy_match", "skipped"]);
+
+export function SponsorOverrideCard({
+  jobId,
+  current,
+  registerStatus,
+  onChange,
+}: {
+  jobId: number;
+  current: { kind: string; note: string | null } | null;
+  registerStatus: string | null;
+  onChange: () => void;
+}) {
+  const [note, setNote] = useState(current?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!current && !NEEDS_OVERRIDE.has(registerStatus)) return null; // exact register match: nothing to override
+
+  async function apply(kind: "confirmed" | "not_applicable" | "clear") {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.sponsorOverride(jobId, kind, note);
+      if (kind === "clear") setNote("");
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardTitle>Sponsorship override</CardTitle>
+      <p className="mb-3 text-sm text-muted-foreground">
+        The register could not confirm this employer. If you have checked it yourself, or the role is outside the UK, record that here.
+        This only changes how the job is labelled; it never stops you generating documents or applying.
+      </p>
+      <label className="mb-1 block text-xs text-muted-foreground" htmlFor="override-note">Note (optional, e.g. "confirmed by HR email" or "role is in Germany")</label>
+      <input id="override-note" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+      <div className="mt-3 flex flex-wrap gap-3">
+        <Button onClick={() => apply("confirmed")} disabled={busy}>I confirmed this employer sponsors</Button>
+        <Button onClick={() => apply("not_applicable")} disabled={busy}>UK register not applicable (other country / no sponsorship needed)</Button>
+        {current && <Button onClick={() => apply("clear")} disabled={busy}>Clear my override</Button>}
+      </div>
+      {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+    </Card>
+  );
+}
