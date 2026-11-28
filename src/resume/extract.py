@@ -17,8 +17,14 @@ from google import genai
 from pydantic import BaseModel
 
 from llm_errors import GEMINI_CALL_EXCEPTIONS, raise_llm_call_failure
+from llm_provider import LLMError, LLMProvider, get_provider
 
-MODEL = "gemini-3.5-flash"
+MODEL = "gemini-3.5-flash"  # legacy client= path only
+PROMPT_VERSION = "profile-v2"
+# The local model runs with a 4096-token window; a CV is about 1,500-2,500 tokens, so cap the text
+# rather than let Ollama silently cut the front of the prompt (which would drop the system rules).
+MAX_RESUME_CHARS = 9000
+PROFILE_MAX_TOKENS = 700
 
 _MAX_SDT_DEPTH = 20  # defensive ceiling against pathological/adversarial nesting - real CV content controls are never nested this deep
 
@@ -44,9 +50,29 @@ class ResumeProfile(BaseModel):
     summary: str
 
 
-def extract_profile(raw_resume_text: str, *, client: Optional[genai.Client] = None) -> ResumeProfile:
-    """Extract a structured candidate profile from raw pasted resume text via Gemini."""
-    client = client or genai.Client()
+def extract_profile(
+    raw_resume_text: str,
+    *,
+    client: Optional[genai.Client] = None,
+    provider: Optional[LLMProvider] = None,
+) -> ResumeProfile:
+    """Extract a structured candidate profile from resume text.
+
+    Default is the local provider (Ollama); nothing leaves this machine. Passing a legacy Gemini
+    `client` keeps the old path. Provider failures surface as `SystemExit` (the codebase's
+    UI-facing convention)."""
+    if client is None:
+        provider = provider or get_provider()
+        try:
+            return provider.generate_structured(
+                system=_SYSTEM_INSTRUCTION,
+                prompt=raw_resume_text[:MAX_RESUME_CHARS],
+                schema=ResumeProfile,
+                prompt_version=PROMPT_VERSION,
+                max_tokens=PROFILE_MAX_TOKENS,
+            ).parsed
+        except LLMError as exc:
+            raise SystemExit(f"Resume profile extraction failed: {exc}") from exc
     try:
         interaction = client.interactions.create(
             model=MODEL,

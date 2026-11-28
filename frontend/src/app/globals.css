@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+/* Design tokens: dark-first. Components use these names only (shadcn-compatible). */
+:root {
+  color-scheme: dark;
+  --background: #0b0d12;
+  --foreground: #e6e8ee;
+  --card: #12151c;
+  --card-foreground: #e6e8ee;
+  --muted: #1a1e28;
+  --muted-foreground: #98a0b3;
+  --border: #252b38;
+  --primary: #6ea8ff;
+  --primary-foreground: #0b0d12;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --radius: 0.625rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --radius-lg: var(--radius);
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

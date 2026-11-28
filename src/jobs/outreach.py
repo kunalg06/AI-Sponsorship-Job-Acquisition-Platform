@@ -13,8 +13,10 @@ from google import genai
 from pydantic import BaseModel
 
 from llm_errors import GEMINI_CALL_EXCEPTIONS, raise_llm_call_failure
+from llm_provider import LLMError, LLMProvider, get_provider
 
-MODEL = "gemini-3.5-flash"
+MODEL = "gemini-3.5-flash"  # legacy client= path only
+PROMPT_VERSION = "outreach-v1"
 
 LINKEDIN_NOTE = "linkedin_note"
 EMAIL = "email"
@@ -96,28 +98,38 @@ def draft_outreach_message(
     purpose: Optional[str] = None,
     *,
     client: Optional[genai.Client] = None,
+    provider: Optional[LLMProvider] = None,
 ) -> OutreachDraft:
     if channel not in CHANNELS:
         raise ValueError(f"Unknown channel '{channel}' - expected one of {sorted(CHANNELS)}")
 
-    client = client or genai.Client()
     system_instruction = _SYSTEM_INSTRUCTION_TEMPLATE.format(channel_instruction=_CHANNEL_INSTRUCTIONS[channel])
-    try:
-        interaction = client.interactions.create(
-            model=MODEL,
-            system_instruction=system_instruction,
-            input=_build_input(
-                job_raw_text, company_name, contact_name, contact_title, narrative_core, raw_resume_text, purpose
-            ),
-            response_format={
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": OutreachDraft.model_json_schema(),
-            },
-        )
-        result = OutreachDraft.model_validate_json(interaction.output_text)
-    except GEMINI_CALL_EXCEPTIONS as exc:
-        raise_llm_call_failure("Outreach drafting failed", exc)
+    prompt = _build_input(
+        job_raw_text, company_name, contact_name, contact_title, narrative_core, raw_resume_text, purpose
+    )
+    if client is None:
+        provider = provider or get_provider()
+        try:
+            result = provider.generate_structured(
+                system=system_instruction, prompt=prompt, schema=OutreachDraft, prompt_version=PROMPT_VERSION
+            ).parsed
+        except LLMError as exc:
+            raise SystemExit(f"Outreach drafting failed: {exc}") from exc
+    else:
+        try:
+            interaction = client.interactions.create(
+                model=MODEL,
+                system_instruction=system_instruction,
+                input=prompt,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": OutreachDraft.model_json_schema(),
+                },
+            )
+            result = OutreachDraft.model_validate_json(interaction.output_text)
+        except GEMINI_CALL_EXCEPTIONS as exc:
+            raise_llm_call_failure("Outreach drafting failed", exc)
 
     if channel == LINKEDIN_NOTE and len(result.message) > LINKEDIN_NOTE_MAX_CHARS:
         raise OutreachLengthError(

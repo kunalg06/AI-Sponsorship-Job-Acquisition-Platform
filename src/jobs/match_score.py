@@ -13,9 +13,11 @@ from google import genai
 from pydantic import BaseModel
 
 from llm_errors import GEMINI_CALL_EXCEPTIONS, raise_llm_call_failure
+from llm_provider import LLMError, LLMProvider, get_provider
 from resume.extract import ResumeProfile
 
-MODEL = "gemini-3.5-flash"
+MODEL = "gemini-3.5-flash"  # legacy client= path only
+PROMPT_VERSION = "match-v1"
 
 MATCH_THRESHOLD = 70
 STRONG_MATCH = "strong_match"
@@ -56,9 +58,28 @@ def _build_input(job_raw_text: str, profile: ResumeProfile) -> str:
 
 
 def score_job_match(
-    job_raw_text: str, profile: ResumeProfile, *, client: Optional[genai.Client] = None
+    job_raw_text: str,
+    profile: ResumeProfile,
+    *,
+    client: Optional[genai.Client] = None,
+    provider: Optional[LLMProvider] = None,
 ) -> MatchScore:
-    client = client or genai.Client()
+    """Default path is the configured local provider. Passing a legacy Gemini
+    `client` keeps the old path unchanged. Failures surface as SystemExit."""
+    if client is None:
+        provider = provider or get_provider()
+        try:
+            result = provider.generate_structured(
+                system=_SYSTEM_INSTRUCTION,
+                prompt=_build_input(job_raw_text, profile),
+                schema=MatchScore,
+                prompt_version=PROMPT_VERSION,
+            )
+        except LLMError as exc:
+            raise SystemExit(f"Match scoring failed: {exc}") from exc
+        parsed = result.parsed
+        # A local model can return out-of-range numbers; clamp deterministically.
+        return parsed.model_copy(update={"score": max(0, min(100, parsed.score))})
     try:
         interaction = client.interactions.create(
             model=MODEL,

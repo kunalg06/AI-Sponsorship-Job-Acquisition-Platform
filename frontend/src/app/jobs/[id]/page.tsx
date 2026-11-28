@@ -1,0 +1,140 @@
+"use client";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useCallback, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
+import { ApplicationActions, DocumentsCard, OutreachCard, SponsorOverrideCard } from "@/components/job-actions";
+import { SponsorBadge, StageBadge } from "@/components/verdicts";
+import { api, type JobDetail } from "@/lib/api";
+import { useApi } from "@/lib/use-api";
+
+function Row({ k, v }: { k: string; v: React.ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4 py-1 text-sm">
+      <dt className="text-muted-foreground">{k}</dt>
+      <dd className="text-right">{v ?? "-"}</dd>
+    </div>
+  );
+}
+
+export default function JobPage() {
+  const id = Number(useParams<{ id: string }>().id);
+  const { data, error, loading, reload } = useApi(useCallback(() => api.job(id), [id]));
+  const [rerunning, setRerunning] = useState(false);
+  const [rerunError, setRerunError] = useState<string | null>(null);
+
+  async function rerun() {
+    setRerunning(true);
+    setRerunError(null);
+    try {
+      await api.rerun(id);
+      await reload();
+    } catch (e) {
+      setRerunError(e instanceof Error ? e.message : "Re-run failed");
+    } finally {
+      setRerunning(false);
+    }
+  }
+
+  if (loading && !data) return <p className="text-sm text-muted-foreground">Loading...</p>;
+  if (error || !data) return <p role="alert" className="text-sm text-danger">{error ?? "Not found"}</p>;
+  const j: JobDetail = data;
+  const x = j.extracted;
+
+  return (
+    <>
+      <Link href="/jobs" className="text-sm text-primary underline">Back to jobs</Link>
+      <div className="mb-4 mt-2 flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-semibold">{x.job_title}</h1>
+        <StageBadge stage={j.workflow_stage} />
+        <Button onClick={rerun} disabled={rerunning}>{rerunning ? "Re-running..." : "Re-run checks"}</Button>
+      </div>
+      {rerunError && <p role="alert" className="mb-3 text-sm text-danger">{rerunError}</p>}
+
+      {j.stage_error && (
+        <Card className="mb-4 border-danger">
+          <p role="alert" className="text-sm">
+            <strong>Stage failed ({j.stage_error.stage}):</strong> {j.stage_error.message}{" "}
+            {j.stage_error.retryable ? "This can be retried with Re-run checks." : ""}
+          </p>
+        </Card>
+      )}
+
+      {j.unresolved.length > 0 && (
+        <Card className="mb-4 border-warning">
+          <CardTitle>Needs your review - unresolved</CardTitle>
+          <ul className="list-disc space-y-1 pl-5 text-sm">{j.unresolved.map((u) => <li key={u}>{u}</li>)}</ul>
+        </Card>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card>
+          <CardTitle>Extracted from the posting</CardTitle>
+          <dl>
+            <Row k="Employer" v={x.company_name} />
+            <Row k="Employer used for sponsor check" v={x.employer_name_for_sponsor_check ?? "Not identified"} />
+            <Row k="Agency posting" v={x.is_agency_posting ? `Yes (${x.agency_name ?? "unnamed"})` : "No"} />
+            <Row k="Client" v={x.client_name} />
+            <Row k="Location" v={x.location ?? "Not stated"} />
+            <Row k="Recruiter" v={x.recruiter_name} />
+            <Row k="Contact" v={x.recruiter_contact} />
+            <Row k="Application URL" v={j.apply_url} />
+          </dl>
+        </Card>
+
+        <Card>
+          <CardTitle>Sponsor register</CardTitle>
+          <SponsorBadge status={j.sponsor.status} override={j.sponsor_override?.kind} />
+          {j.sponsor_override && <p className="mt-1 text-xs text-muted-foreground">Register check said: {j.sponsor.status ?? "not checked"}.{j.sponsor_override.note ? ` Your note: ${j.sponsor_override.note}` : ""}</p>}
+          <p className="mt-2 text-sm">{j.sponsor.reason}</p>
+          {j.sponsor.matched_name && (
+            <dl className="mt-2">
+              <Row k="Matched register entry" v={j.sponsor.matched_name} />
+              <Row k="Register location" v={[j.sponsor.town_city, j.sponsor.county].filter(Boolean).join(", ")} />
+              <Row k="Rating / route" v={`${j.sponsor.rating ?? "-"} / ${j.sponsor.route ?? "-"}`} />
+            </dl>
+          )}
+          {j.imported.sponsor_status && <p className="mt-2 text-xs text-muted-foreground">Imported sheet said "{j.imported.sponsor_status}" (an external assertion, not used as the result).</p>}
+        </Card>
+
+        <Card>
+          <CardTitle>Salary</CardTitle>
+          <p className="text-sm">{j.salary.text ?? ""}</p>
+          <p className="mt-2 text-xs text-muted-foreground">Copied from the posting as written. Left blank when the posting gives none.</p>
+        </Card>
+
+        <Card>
+          <CardTitle>Match against your profile</CardTitle>
+          {j.match.score === null ? <Badge>Not scored</Badge> : <Badge tone={j.match.score >= j.match.threshold ? "ok" : "warn"}>{j.match.score}% (advisory line {j.match.threshold}%)</Badge>}
+          {j.match.reasoning && <p className="mt-2 text-sm">{j.match.reasoning}</p>}
+          {j.match.matched_skills.length > 0 && <p className="mt-2 text-sm"><strong>Matched:</strong> {j.match.matched_skills.join(", ")}</p>}
+          {j.match.missing_skills.length > 0 && <p className="mt-1 text-sm"><strong>Missing or weak:</strong> {j.match.missing_skills.join(", ")}</p>}
+          {j.imported.match_score !== null && <p className="mt-2 text-xs text-muted-foreground">Imported sheet score: {j.imported.match_score}% (kept separate).</p>}
+          <p className="mt-2 text-xs text-muted-foreground">Method: {j.match.method}</p>
+        </Card>
+      </div>
+
+      <div className="mt-4 grid gap-4">
+        <SponsorOverrideCard jobId={j.id} current={j.sponsor_override} registerStatus={j.sponsor.status} onChange={reload} />
+        <ApplicationActions jobId={j.id} status={j.applied_status} onChange={reload} />
+        <DocumentsCard jobId={j.id} onChange={reload} />
+        <OutreachCard jobId={j.id} />
+      </div>
+
+      {j.imported.row && (
+        <Card className="mt-4">
+          <CardTitle>Imported source row (preserved as received)</CardTitle>
+          <dl>{Object.entries(j.imported.row).map(([k, v]) => <Row key={k} k={k} v={v || "-"} />)}</dl>
+        </Card>
+      )}
+
+      <Card className="mt-4">
+        <CardTitle>Original posting text</CardTitle>
+        <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-muted-foreground">{j.raw_text}</pre>
+      </Card>
+      <p className="mt-4 text-xs text-muted-foreground">{j.disclaimer}</p>
+    </>
+  );
+}

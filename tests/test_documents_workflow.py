@@ -1,0 +1,279 @@
+"""Phase 5 tests: document generation + cache + history, outreach, tracking, reminders, roadmap.
+Fake provider and temp databases only."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import docx
+import pytest
+from fastapi.testclient import TestClient
+
+from api.app import create_app
+from jobs.db import connect as connect_jobs, insert_job
+from jobs.docx_tailor import Rewrite, TargetedEdits
+from jobs.extract import JobExtraction
+from jobs.outreach import OutreachDraft
+from jobs.tailor import CoverLetterOut
+from llm_provider import LLMUnavailable
+from llm_provider.base import StructuredResult
+from resume.db import connect as connect_profile, insert_narrative, insert_profile
+from resume.extract import ResumeProfile
+from roadmap import db as roadmap_db
+from services import documents as docs
+from services.jobs import IntakeError
+from services.settings import Settings
+
+
+SUMMARY_INDEX = 2  # paragraph index of the summary in the fixture below
+SUMMARY_TEXT = "Original summary line that is long enough to be offered to the model for rewording."
+
+
+class FakeProvider:
+    model = "fake-model:1"
+
+    def __init__(self, note_len=100, fail=False):
+        self.calls = 0
+        self.note_len = note_len
+        self.fail = fail
+
+    def generate_structured(self, *, system, prompt, schema, prompt_version, max_tokens=None):
+        self.calls += 1
+        if self.fail:
+            raise LLMUnavailable("Ollama is not running")
+        if schema is CoverLetterOut:
+            parsed = CoverLetterOut(cover_letter="Dear team,\n\nI am keen.\n\nThanks")
+        elif schema is TargetedEdits:
+            parsed = TargetedEdits(rewrites=[Rewrite(index=SUMMARY_INDEX, text="Tailored summary")], missing_skills=["Kubernetes"])
+        else:
+            parsed = OutreachDraft(message="x" * self.note_len)
+        return StructuredResult(parsed=parsed, provider="fake", model=self.model, prompt_version=prompt_version)
+
+    def status(self):
+        return {}
+
+
+@pytest.fixture
+def settings(tmp_path):
+    s = Settings.for_directory(tmp_path)
+    s.resume_dir.mkdir()
+    d = docx.Document()
+    d.add_paragraph("Kunal G")
+    d.add_paragraph("SUMMARY")
+    d.add_paragraph(SUMMARY_TEXT)
+    d.save(s.resume_dir / "cv.docx")
+    pc = connect_profile(s.profile_db)
+    try:
+        insert_profile(pc, "my resume text", ResumeProfile(seniority="senior", core_skills=["python"], domains=[], past_roles=[], summary="s"))
+        insert_narrative(pc, "why AI, why UK")
+    finally:
+        pc.close()
+    return s
+
+
+@pytest.fixture
+def job_id(settings):
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        return insert_job(conn, "Data Engineer posting", JobExtraction(job_title="Data Engineer", company_name="Acme Ltd", is_agency_posting=False))
+    finally:
+        conn.close()
+
+
+def test_generate_creates_valid_drafts_and_history(settings, job_id):
+    p = FakeProvider()
+    out = docs.generate_documents(settings, job_id, provider=p)
+    assert out["cached"] is False and p.calls == 2
+    kinds = {d["kind"] for d in out["documents"]}
+    assert kinds == {"resume_docx", "resume_ats_txt", "cover_letter_docx"}
+    assert out["portfolio_gaps"] == ["Kubernetes"] and "Nothing has been sent" in out["notice"]
+    for d in out["documents"]:
+        path = docs.document_file(settings, d["id"])
+        assert path is not None and path.stat().st_size > 0
+    resume = next(d for d in out["documents"] if d["kind"] == "resume_docx")
+    text = [para.text for para in docx.Document(docs.document_file(settings, resume["id"])).paragraphs]
+    assert text == ["Kunal G", "SUMMARY", "Tailored summary"]  # structure kept, only the rewritten paragraph changed
+
+
+def test_repeat_generation_uses_cache_and_force_keeps_history(settings, job_id):
+    p = FakeProvider()
+    docs.generate_documents(settings, job_id, provider=p)
+    again = docs.generate_documents(settings, job_id, provider=p)
+    assert again["cached"] is True and p.calls == 2
+    assert again["portfolio_gaps"] == ["Kubernetes"]
+    forced = docs.generate_documents(settings, job_id, provider=p, force=True)
+    assert forced["cached"] is False and p.calls == 4
+    assert len(docs.list_documents(settings, job_id)) == 6  # earlier versions are kept
+
+
+def test_changed_resume_or_model_busts_the_cache(settings, job_id):
+    p = FakeProvider()
+    docs.generate_documents(settings, job_id, provider=p)
+    pc = connect_profile(settings.profile_db)
+    insert_profile(pc, "my UPDATED resume", ResumeProfile(seniority="s", core_skills=["python"], domains=[], past_roles=[], summary="s"))
+    pc.close()
+    assert docs.generate_documents(settings, job_id, provider=p)["cached"] is False
+    other = FakeProvider()
+    other.model = "other-model"
+    assert docs.generate_documents(settings, job_id, provider=other)["cached"] is False
+
+
+def test_missing_template_still_produces_text_and_cover_letter_with_warning(settings, job_id):
+    (settings.resume_dir / "cv.docx").unlink()
+    out = docs.generate_documents(settings, job_id, provider=FakeProvider())
+    assert {d["kind"] for d in out["documents"]} == {"resume_ats_txt", "cover_letter_docx"}
+    assert any("No base resume" in w for w in out["warnings"])
+
+
+def test_no_resume_on_file_is_a_clear_non_retryable_error(tmp_path):
+    s = Settings.for_directory(tmp_path)
+    conn = connect_jobs(s.jobs_db)
+    jid = insert_job(conn, "x", JobExtraction(job_title="T", is_agency_posting=False))
+    conn.close()
+    with pytest.raises(IntakeError) as err:
+        docs.generate_documents(s, jid, provider=FakeProvider())
+    assert err.value.category == "missing_profile" and not err.value.retryable
+
+
+def test_model_down_is_retryable_and_leaves_no_documents(settings, job_id):
+    with pytest.raises(IntakeError) as err:
+        docs.generate_documents(settings, job_id, provider=FakeProvider(fail=True))
+    assert err.value.retryable
+    assert docs.list_documents(settings, job_id) == []
+
+
+def test_unknown_job_raises_lookup_error(settings):
+    with pytest.raises(LookupError):
+        docs.generate_documents(settings, 999, provider=FakeProvider())
+
+
+def test_download_refuses_paths_outside_the_output_directory(settings, job_id, tmp_path):
+    outside = tmp_path / "secret.txt"
+    outside.write_text("x")
+    conn = connect_jobs(settings.jobs_db)
+    conn.executescript(docs._SCHEMA)
+    conn.execute("INSERT INTO generated_documents (job_id,kind,input_hash,model,prompt_version,path,created_at) VALUES (?,?,?,?,?,?,?)",
+                 (job_id, "resume_ats_txt", "h", "m", "v", str(outside), "now"))
+    conn.commit()
+    doc_id = conn.execute("SELECT id FROM generated_documents").fetchone()[0]
+    conn.close()
+    assert docs.document_file(settings, doc_id) is None
+
+
+# ---- outreach
+
+
+def test_linkedin_note_over_limit_is_rejected_not_truncated_or_saved(settings, job_id):
+    with pytest.raises(IntakeError) as err:
+        docs.draft_outreach(settings, job_id, channel="linkedin_note", contact_name="Sam", provider=FakeProvider(note_len=400))
+    assert err.value.category == "length_exceeded"
+    assert docs.list_outreach(settings, job_id) == []
+
+
+def test_outreach_draft_is_saved_for_review_and_listed(settings, job_id):
+    out = docs.draft_outreach(settings, job_id, channel="linkedin_note", contact_name="Sam", contact_title="Recruiter", provider=FakeProvider(note_len=120))
+    assert out["char_count"] == 120 and "Nothing has been sent" in out["notice"]
+    listed = docs.list_outreach(settings, job_id)
+    assert listed[0]["message"] == "x" * 120 and listed[0]["contact_name"] == "Sam"
+
+
+def test_outreach_needs_narrative_and_valid_channel(tmp_path):
+    s = Settings.for_directory(tmp_path)
+    conn = connect_jobs(s.jobs_db)
+    jid = insert_job(conn, "x", JobExtraction(job_title="T", is_agency_posting=False))
+    conn.close()
+    with pytest.raises(IntakeError):
+        docs.draft_outreach(s, jid, channel="email", contact_name="Sam", provider=FakeProvider())
+    with pytest.raises(IntakeError):
+        docs.draft_outreach(s, jid, channel="sms", contact_name="Sam", provider=FakeProvider())
+
+
+# ---- tracking and reminders
+
+
+def _apply_days_ago(settings, job_id, days):
+    docs.set_application_status(settings, job_id, "applied")
+    conn = connect_jobs(settings.jobs_db)
+    conn.execute("UPDATE jobs SET applied_at=? WHERE id=?", ((datetime.now(timezone.utc) - timedelta(days=days)).isoformat(), job_id))
+    conn.commit()
+    conn.close()
+
+
+def test_applied_records_stage_and_discard_replaces_it(settings, job_id):
+    docs.set_application_status(settings, job_id, "applied")
+    conn = connect_jobs(settings.jobs_db)
+    assert conn.execute("SELECT workflow_stage, applied_status FROM jobs").fetchone()[:] == ("APPLIED", "applied")
+    conn.close()
+    docs.set_application_status(settings, job_id, "discarded")
+    conn = connect_jobs(settings.jobs_db)
+    assert conn.execute("SELECT workflow_stage FROM jobs").fetchone()[0] == "DISCARDED"
+    conn.close()
+
+
+def test_reminders_surface_at_day_3_7_14_and_are_not_duplicated(settings, job_id):
+    docs.set_application_status(settings, job_id, "applied")
+    assert docs.list_reminders(settings) == []  # day 0
+    _apply_days_ago(settings, job_id, 3)
+    assert docs.list_reminders(settings)[0]["milestone"] == 3
+    assert docs.complete_reminder(settings, job_id, 3)["changed"] is True
+    assert docs.list_reminders(settings) == []
+    assert docs.complete_reminder(settings, job_id, 3)["changed"] is False  # running twice changes nothing
+    _apply_days_ago(settings, job_id, 8)
+    assert docs.list_reminders(settings)[0]["milestone"] == 7
+
+
+def test_reminder_milestone_must_be_valid_and_job_applied(settings, job_id):
+    with pytest.raises(IntakeError):
+        docs.complete_reminder(settings, job_id, 5)
+    with pytest.raises(LookupError):
+        docs.complete_reminder(settings, job_id, 3)  # never applied
+
+
+# ---- roadmap
+
+
+def test_milestone_status_update_and_validation(settings):
+    conn = roadmap_db.connect(settings.roadmap_db)
+    mid = roadmap_db.insert_milestone(conn, "Dec", "Practice DSA", 1)
+    conn.close()
+    assert docs.set_milestone_status(settings, mid, "done")["status"] == "done"
+    with pytest.raises(IntakeError):
+        docs.set_milestone_status(settings, mid, "finished")
+    with pytest.raises(LookupError):
+        docs.set_milestone_status(settings, 999, "done")
+
+
+# ---- API
+
+
+def test_api_documents_download_and_actions(settings, job_id, monkeypatch):
+    client = TestClient(create_app(settings))
+    monkeypatch.setattr(docs, "get_provider", lambda *a, **k: FakeProvider())
+    res = client.post(f"/api/jobs/{job_id}/documents", json={}).json()
+    assert res["cached"] is False
+    again = client.post(f"/api/jobs/{job_id}/documents", json={}).json()
+    assert again["cached"] is True
+    doc = res["documents"][0]
+    dl = client.get(f"/api/documents/{doc['id']}/download")
+    assert dl.status_code == 200 and len(dl.content) > 0
+    assert client.get("/api/documents/9999/download").status_code == 404
+    assert len(client.get(f"/api/jobs/{job_id}/documents").json()) == 3
+    assert client.post("/api/jobs/999/documents", json={}).status_code == 404
+    assert client.post(f"/api/applications/{job_id}/action", json={"action": "applied"}).json()["applied_status"] == "applied"
+    assert client.post("/api/applications/999/action", json={"action": "applied"}).status_code == 404
+    assert client.post(f"/api/applications/{job_id}/reminders/complete", json={"milestone": 5}).status_code == 422
+    assert client.get("/api/reminders").json() == []
+    assert client.post(f"/api/jobs/{job_id}/outreach", json={"channel": "email", "contact_name": ""}).status_code == 422
+    assert client.post("/api/roadmap/milestones/1", json={"status": "bogus"}).status_code == 422
+
+
+def test_outreach_retries_with_the_overage_in_the_prompt_then_succeeds(settings, job_id):
+    class Shrinking(FakeProvider):
+        def generate_structured(self, **kw):
+            self.note_len = 400 if self.calls == 0 else 120
+            if self.calls == 1:
+                assert "previous draft was 400 characters" in kw["prompt"]
+            return super().generate_structured(**kw)
+
+    out = docs.draft_outreach(settings, job_id, channel="linkedin_note", contact_name="Sam", provider=Shrinking())
+    assert out["char_count"] == 120

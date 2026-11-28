@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -65,7 +66,17 @@ CREATE TABLE IF NOT EXISTS jobs (
     source_posted_at TEXT,
     discovery_reviewed_at TEXT,
     apply_url TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    fingerprint TEXT,
+    workflow_stage TEXT,
+    stage_error TEXT,
+    imported_match_score INTEGER,
+    imported_sponsor_status TEXT,
+    imported_notes TEXT,
+    imported_row TEXT,
+    sponsor_override TEXT,
+    sponsor_override_note TEXT,
+    sponsor_override_at TEXT
 );
 """
 
@@ -80,6 +91,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 # Indeed posting from being staged twice across repeated daily searches.
 CREATE_INDEXES = """
 CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_source_job_id ON jobs(source_job_id) WHERE source_job_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_jobs_fingerprint ON jobs(fingerprint);
 """
 
 
@@ -150,8 +162,41 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     # feature only gets its source_job_id column via the ALTER TABLE above,
     # and this index can't be created against a column that doesn't exist yet.
     conn.executescript(CREATE_INDEXES)
-    expire_stale_jobs(conn)
+    # Auto-expiry silently deletes the user's records, which the spec's
+    # local-first data-ownership rules don't allow by default. Opt in with
+    # JOBS_TTL_DAYS=<n>; unset or 0 keeps every job.
+    ttl = _configured_ttl_days()
+    if ttl:
+        expire_stale_jobs(conn, ttl_days=ttl)
     return conn
+
+
+def _configured_ttl_days() -> int:
+    try:
+        return max(0, int(os.environ.get("JOBS_TTL_DAYS", "0")))
+    except ValueError:
+        return 0
+
+
+# Columns the Phase 4 pipeline may write through `set_pipeline_fields`.
+_PIPELINE_FIELDS = frozenset(
+    {
+        "fingerprint", "workflow_stage", "stage_error", "imported_match_score",
+        "imported_sponsor_status", "imported_notes", "imported_row",
+        "sponsor_override", "sponsor_override_note", "sponsor_override_at",
+    }
+)
+
+
+def set_pipeline_fields(conn: sqlite3.Connection, job_id: int, **fields) -> None:
+    unknown = set(fields) - _PIPELINE_FIELDS
+    if unknown:
+        raise ValueError(f"Not a pipeline field: {sorted(unknown)}")
+    if not fields:
+        return
+    assignments = ", ".join(f"{name} = ?" for name in fields)
+    with conn:
+        conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*fields.values(), job_id))
 
 
 def insert_job(
