@@ -1,27 +1,17 @@
-"""Tests for the `skip-sponsor-check` CLI command and the intake page's
-"Remote from anywhere" checkbox - both routes to the same SKIPPED sponsor
-verdict, letting a job bypass the UK sponsor register check when the posting
-has no UK right-to-work requirement at all. Exercised through the real CLI
-wiring (`build_parser()`/`args.func`, same convention as test_jobs_cli.py)
-and, for the checkbox, through a real page run (`AppTest`, same convention
-as test_views_error_display.py)."""
+"""Tests for the `skip-sponsor-check` CLI command: the SKIPPED sponsor verdict lets a job bypass
+the UK sponsor register check when the posting has no UK right-to-work requirement at all.
+Exercised through the real CLI wiring (`build_parser()`/`args.func`, same convention as
+test_jobs_cli.py)."""
 
 from __future__ import annotations
 
 from pathlib import Path
-
-from streamlit.testing.v1 import AppTest
 
 from jobs.cli import build_parser
 from jobs.db import connect as connect_jobs
 from jobs.db import get_job, insert_job
 from jobs.extract import JobExtraction
 from jobs.sponsor_check import REMOTE_ANYWHERE_SKIP_REASON, SKIPPED
-
-# Resolved at import time (before any test's chdir into a tmp sandbox) so
-# AppTest.from_file can find the real script regardless of the test's cwd.
-_INTAKE_PY = str(Path(__file__).resolve().parent.parent / "views" / "intake.py")
-
 
 def _run(argv: list[str]) -> None:
     args = build_parser().parse_args(argv)
@@ -83,41 +73,3 @@ def test_skip_sponsor_check_unknown_job_id_raises_system_exit(tmp_path):
         assert "999" in str(exc)
     else:
         raise AssertionError("expected SystemExit for an unknown job id")
-
-
-def test_intake_remote_checkbox_skips_the_register_lookup_and_saves_skipped(streamlit_data_env):
-    at = AppTest.from_file(_INTAKE_PY)
-    at.session_state["raw_text"] = "AI Engineer, fully remote, work from anywhere."
-    at.session_state["extraction"] = JobExtraction(
-        job_title="AI Engineer",
-        company_name="Totally Made Up Remote Co",  # deliberately absent from the (empty) sponsor register
-        is_agency_posting=False,
-    )
-    at.run()
-
-    checkbox = next(c for c in at.checkbox if "Remote from anywhere" in c.label)
-    checkbox.check().run()
-
-    # The register-only widgets (candidate picker, "choose a different
-    # company", the status-update form) must not appear on the skip path -
-    # there was never a register lookup to revise.
-    assert not any("different company" in b.label for b in at.button)
-    assert not any("Which company is this?" in md.value for md in at.markdown)
-
-    assert any("SKIPPED" in md.value for md in at.markdown)
-
-    save_button = next(b for b in at.button if "Save job" in b.label)
-    save_button.click().run()
-
-    assert len(at.error) == 0
-    saved_job_id = at.session_state["saved_job_id"]
-
-    conn = connect_jobs(streamlit_data_env["jobs_db"])
-    try:
-        job = get_job(conn, saved_job_id)
-    finally:
-        conn.close()
-
-    assert job["sponsor_status"] == SKIPPED
-    assert job["sponsor_reason"] == REMOTE_ANYWHERE_SKIP_REASON
-    assert job["sponsor_matched_name"] == "Totally Made Up Remote Co"

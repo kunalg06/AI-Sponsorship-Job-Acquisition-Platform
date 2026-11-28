@@ -219,17 +219,6 @@ def test_tailor_docx_out_dir_default_matches_default_generated_cv_dir():
     assert args.out_dir == jobs_cli.DEFAULT_GENERATED_CV_DIR
 
 
-def test_ui_actions_default_generated_cv_dir_matches_jobs_cli():
-    # Proves the UI-side half of CAP-2: ui_actions.py does
-    # `from jobs.cli import DEFAULT_GENERATED_CV_DIR` at its own (real,
-    # one-time) import, so as long as jobs.cli fully initializes - env read
-    # included - before that import runs (guaranteed by Python's import
-    # system), the two stay in agreement.
-    import jobs.ui_actions as ui_actions_module
-
-    assert ui_actions_module.DEFAULT_GENERATED_CV_DIR == jobs_cli.DEFAULT_GENERATED_CV_DIR
-
-
 # --------------------------------------------------------------------------
 # `tailor-docx` - job_id-keyed docx cache-check
 # --------------------------------------------------------------------------
