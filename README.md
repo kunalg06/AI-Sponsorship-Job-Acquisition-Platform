@@ -5,15 +5,17 @@ It optimizes for **interview rate**, not application count: every step is either
 reading public government data or generating a draft — nothing is sent, applied,
 or messaged automatically. Every risky action stays a human click.
 
+**Run the app:** `.\start.ps1` (or `start.bat`), then open http://127.0.0.1:3000. See [`docs/LOCAL_APP.md`](docs/LOCAL_APP.md) for startup, backup/restore and known limitations. The architecture is in [`SPEC.md`](SPEC.md).
+
 Full scope and design rationale: [`docs/v1-scope.md`](docs/v1-scope.md).
 
 ## What it does
 
 1. **Sponsor register ingestion** — imports the UK gov.uk sponsor register CSV into a local lookup table, normalizing company names (trading names, `LTD`/`LIMITED` suffixes) so job-posting names match reliably.
-2. **Job intake** — paste a raw job posting in; an LLM (Gemini) extracts structured fields (title, company, agency vs. direct employer, salary).
+2. **Job intake** — paste a raw job posting in; a local model (Ollama) extracts structured fields (title, company, agency vs. direct employer, salary as the posting words it).
 3. **Sponsor status check** — looks the employer up against the register. Never guesses: an agency posting with a redacted client returns "can't verify," not a false negative.
-4. **Salary threshold check** — checks the posting's salary against the UK Skilled Worker minimum for the role's SOC occupation code.
-5. **Match scoring** — scores the posting against your resume/profile as a go/no-go gate before spending effort tailoring.
+4. **Salary** — shown exactly as the posting states it; left blank when the posting has none. No threshold is guessed.
+5. **Match scoring** — scores the posting against the CV you uploaded on the Profile page as a go/no-go gate before spending effort tailoring.
 6. **Resume & cover letter tailoring** — generates a tailored resume, ATS-friendly version, and cover letter per job, cached on content hash.
 7. **Cold outreach drafting** — drafts channel-length-aware outreach messages (LinkedIn note vs. email) for you to review and send yourself.
 8. **Application tracker** — tracks each (company, role) pair through Applied/Discard, with day 3/7/14 follow-up reminders (never auto-sent).
@@ -27,25 +29,19 @@ Requires [`uv`](https://docs.astral.sh/uv/) and Python ≥3.10.
 uv sync
 ```
 
-Create a `.env` file in the project root with your Gemini API key:
-
-```
-GEMINI_API_KEY=your-key-here
-```
-
-Optionally, set `GENERATED_CV_DIR` to relocate where tailored resumes/cover letters and drafted outreach messages are written (defaults to `cv/generated_cv`). Setting it once keeps the CLI's own `--out-dir` defaults and the Streamlit UI pointed at the same directory — an explicit `--out-dir` passed to a single CLI invocation still overrides it for that command only.
+Copy `.env.example` to `.env` to change settings (local model, timeouts, folders). Tailored resumes, cover letters and company details are written to `data/tailored cv/` by default; set `GENERATED_CV_DIR` to move them.
 
 ## Running the app
 
-```bash
-uv run streamlit run app.py
+```powershell
+.\start.ps1
 ```
 
-This opens the Streamlit UI: paste a job posting in, review the roadmap, or browse the tracked jobs list.
+This starts the API and the Next.js interface and opens http://127.0.0.1:3000: upload your CV on **Profile**, paste or import jobs on **Jobs**, and see what you applied to (with the tailored files) under **Recently applied**. Details: [`docs/LOCAL_APP.md`](docs/LOCAL_APP.md).
 
 ### PDF export (optional)
 
-The resume/cover-letter PDF download buttons shell out to a headless LibreOffice
+PDF export of tailored documents (CLI only) shells out to a headless LibreOffice
 (`soffice`), so that the original `.docx` formatting is rendered faithfully rather
 than reinterpreted through a lossier docx→HTML→PDF path. Install LibreOffice and
 either put `soffice` on `PATH` or point `SOFFICE_PATH` at the executable; on
@@ -147,10 +143,13 @@ src/
   resume/     resume/profile storage and structured extraction
   roadmap/    goal/milestone planner
   mcp_server/ MCP tool wrappers over the pipeline (for Claude Desktop/Code)
-views/        Streamlit pages (routed from app.py)
+  services/   workflow layer used by the API (intake, documents, profile)
+  api/        FastAPI app (127.0.0.1:8000)
+  llm_provider/ local-model (Ollama) abstraction
+frontend/     Next.js interface (127.0.0.1:3000)
 tests/        one test file per module
-data/         local SQLite state (gitignored — sponsors.db, jobs.db, profile.db, roadmap.db)
-cv/           your resume + generated per-company tailored output (gitignored — personal content)
+data/         local SQLite state and tailored output (gitignored — sponsors.db, jobs.db, profile.db, roadmap.db, tailored cv/)
+cv/           your base resume (gitignored — personal content)
 docs/         v1-scope.md, the source of truth for scope/design decisions
 ```
 
