@@ -30,9 +30,11 @@ from google.genai._gaos import errors as gaos_response_errors
 from google.genai._gaos.lib import compat_errors as genai_errors
 from pydantic import BaseModel, ValidationError
 
+from llm_provider import LLMError, LLMProvider, get_provider
 from resume.github_evidence import RepoEvidence
 
-MODEL = "gemini-3.5-flash"
+MODEL = "gemini-3.5-flash"  # legacy client= path only
+PROMPT_VERSION = "tailor-v1"
 
 # A tailored resume + cover letter is at most a couple thousand words: this
 # caps a runaway/repetition-loop generation (observed in practice: a 750k+
@@ -118,8 +120,19 @@ def generate_tailored_application(
     repos: list[RepoEvidence],
     *,
     client: Optional[genai.Client] = None,
+    provider: Optional[LLMProvider] = None,
 ) -> TailoredApplication:
-    client = client or genai.Client()
+    if client is None:
+        provider = provider or get_provider()
+        try:
+            return provider.generate_structured(
+                system=_SYSTEM_INSTRUCTION,
+                prompt=_build_input(job_raw_text, company_name, raw_resume_text, repos),
+                schema=TailoredApplication,
+                prompt_version=PROMPT_VERSION,
+            ).parsed
+        except LLMError as exc:
+            raise SystemExit(f"Tailoring generation failed: {exc}") from exc
     validation_error: Optional[ValidationError] = None
     for attempt in range(2):
         try:
@@ -151,3 +164,57 @@ def generate_tailored_application(
             _raise_tailoring_failure(exc)
 
     _raise_tailoring_failure(validation_error)
+
+
+# --------------------------------------------------------------------------- fast path
+# The original single call asked the model to write a whole plain-text resume, a cover letter and
+# two lists - about 1,500 tokens out. On a local 6 GB GPU generation speed is the cost, so the
+# fast path only asks for what a model is needed for: the cover letter. (The resume text is edited
+# in place in the Word file, and the ATS text is read back from it.)
+
+COVER_PROMPT_VERSION = "cover-v2"
+COVER_MAX_TOKENS = 400
+JOB_TEXT_CHARS = 2500
+
+SHARED_SYSTEM = (
+    "You help one job seeker tailor an application. Use only facts that appear in the candidate "
+    "text you are given; never invent employers, numbers, technologies or qualifications. "
+    "Follow the task at the end exactly and keep it short."
+)
+
+
+class CoverLetterOut(BaseModel):
+    cover_letter: str
+
+
+def job_block(job_raw_text: str, company_name: Optional[str]) -> str:
+    """Identical for every call about one job, so Ollama can reuse its processed prompt prefix
+    instead of reading the posting again."""
+    text = " ".join(job_raw_text.split())[:JOB_TEXT_CHARS]
+    return f"JOB POSTING (company: {company_name or 'not stated'}):\n{text}\n\n"
+
+
+def generate_cover_letter(
+    job_raw_text: str,
+    company_name: Optional[str],
+    candidate_summary: str,
+    *,
+    provider: Optional[LLMProvider] = None,
+) -> str:
+    provider = provider or get_provider()
+    prompt = (
+        job_block(job_raw_text, company_name)
+        + f"CANDIDATE:\n{candidate_summary}\n\n"
+        + "TASK: write the candidate's cover letter for this job. Maximum 170 words, three short "
+        "paragraphs separated by a blank line, plain text. Name the company and the role, point to two or three real "
+        "strengths from the candidate text that match the posting, close politely. No placeholders "
+        "such as [Name], no headers, no address block. Sign off with the candidate's name."
+    )
+    try:
+        result = provider.generate_structured(
+            system=SHARED_SYSTEM, prompt=prompt, schema=CoverLetterOut,
+            prompt_version=COVER_PROMPT_VERSION, max_tokens=COVER_MAX_TOKENS,
+        ).parsed
+    except LLMError as exc:
+        raise SystemExit(f"Cover letter generation failed: {exc}") from exc
+    return result.cover_letter.strip()

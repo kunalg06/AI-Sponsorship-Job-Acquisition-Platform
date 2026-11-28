@@ -861,7 +861,9 @@ def test_expire_stale_jobs_treats_a_discovered_unreviewed_job_like_any_other_pen
         conn.close()
 
 
-def test_expire_stale_jobs_runs_automatically_on_connect(tmp_path):
+def test_expire_stale_jobs_runs_automatically_on_connect_when_opted_in(tmp_path, monkeypatch):
+    # Expiry is opt-in (JOBS_TTL_DAYS) since Phase 4: it deletes user records.
+    monkeypatch.setenv("JOBS_TTL_DAYS", str(JOB_TTL_DAYS))
     db_path = tmp_path / "jobs.db"
     conn = connect(db_path)
     try:

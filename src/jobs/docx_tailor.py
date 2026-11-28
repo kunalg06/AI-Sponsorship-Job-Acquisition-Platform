@@ -46,8 +46,11 @@ from google.genai._gaos.lib import compat_errors as genai_errors
 from pydantic import BaseModel, ValidationError
 
 from jobs.atomic_fs import _fsync_directory
+from jobs.tailor import SHARED_SYSTEM  # same system text as the cover letter call, so Ollama reuses the prompt prefix
+from llm_provider import LLMError, LLMProvider, get_provider
 
-MODEL = "gemini-3.5-flash"
+MODEL = "gemini-3.5-flash"  # legacy client= path only
+PROMPT_VERSION = "docx-edits-v1"
 
 
 def _atomic_write_bytes(path: Path, data: bytes) -> None:
@@ -80,11 +83,28 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
 class SourceParagraph:
     index: int
     text: str
+    is_bullet: bool = False
+    section: str = ""  # the nearest ALL-CAPS heading above, e.g. "SUMMARY", "WORK EXPERIENCE"
+
+
+def _is_heading(text: str) -> bool:
+    head = text.split("\t")[0].strip()
+    return 0 < len(head) <= 40 and head.isupper() and any(c.isalpha() for c in head)
 
 
 def extract_paragraphs(docx_path: str | Path) -> list[SourceParagraph]:
     document = docx.Document(str(docx_path))
-    return [SourceParagraph(index=i, text=p.text) for i, p in enumerate(document.paragraphs) if p.text.strip()]
+    out, section = [], ""
+    for i, p in enumerate(document.paragraphs):
+        text = p.text
+        if not text.strip():
+            continue
+        if _is_heading(text):
+            section = text.split("\t")[0].strip()
+        ppr = p._p.pPr
+        bullet = ppr is not None and ppr.numPr is not None
+        out.append(SourceParagraph(index=i, text=text, is_bullet=bullet, section=section))
+    return out
 
 
 def get_cached_document_stats(docx_path: str | Path) -> Optional[dict]:
@@ -155,9 +175,21 @@ def generate_paragraph_edits(
     company_name: Optional[str],
     *,
     client: Optional[genai.Client] = None,
+    provider: Optional[LLMProvider] = None,
 ) -> dict[int, str]:
     """Returns {paragraph_index: new_text} only for paragraphs marked 'rewrite'."""
-    client = client or genai.Client()
+    if client is None:
+        provider = provider or get_provider()
+        try:
+            result = provider.generate_structured(
+                system=_SYSTEM_INSTRUCTION,
+                prompt=_build_input(paragraphs, job_raw_text, company_name),
+                schema=TailoredResumeEdits,
+                prompt_version=PROMPT_VERSION,
+            ).parsed
+        except LLMError as exc:
+            raise SystemExit(f"Resume paragraph tailoring failed: {exc}") from exc
+        return {e.index: e.text for e in result.edits if e.action == "rewrite" and e.text}
     try:
         interaction = client.interactions.create(
             model=MODEL,
@@ -265,3 +297,115 @@ def write_plain_docx(text: str, out_path: str | Path) -> None:
     buffer = io.BytesIO()
     document.save(buffer)
     _atomic_write_bytes(out_path, buffer.getvalue())
+
+
+# --------------------------------------------------------------------------- fast path
+# The original call asked for an edit for EVERY paragraph (including 'keep'), so the model wrote
+# the whole resume back out. Python now picks the few paragraphs worth rewording and the model
+# returns only the ones it changes, so the output is a few hundred tokens and a rewrite can never
+# touch a heading, a job-title line or contact details.
+
+TARGETED_PROMPT_VERSION = "docx-edits-v2"
+MAX_REWRITE_CANDIDATES = 8
+MIN_CANDIDATE_CHARS = 70
+EDITS_MAX_TOKENS = 700
+
+
+class Rewrite(BaseModel):
+    index: int
+    text: str
+
+
+class TargetedEdits(BaseModel):
+    rewrites: list[Rewrite]
+    missing_skills: list[str]
+
+
+def select_rewrite_candidates(paragraphs: list[SourceParagraph]) -> list[SourceParagraph]:
+    """Deterministic and structural: the summary paragraph(s) and the achievement bullets under
+    experience / project sections, in document order (so the most recent roles come first),
+    capped. Skills lists, contact lines, headings, job-title lines, education, certificates and
+    URL lines are never offered to the model."""
+    out = []
+    for p in paragraphs:
+        t = p.text.strip()
+        if len(t) < MIN_CANDIDATE_CHARS or "http" in t.lower() or "@" in t:
+            continue
+        sec = p.section.upper()
+        in_summary = any(k in sec for k in ("SUMMARY", "PROFILE", "OBJECTIVE")) and not p.is_bullet
+        in_experience = p.is_bullet and any(k in sec for k in ("EXPERIENCE", "PROJECT", "EMPLOYMENT"))
+        if in_summary or in_experience:
+            out.append(p)
+        if len(out) >= MAX_REWRITE_CANDIDATES:
+            break
+    return out
+
+
+def _ask(provider, prompt: str, max_tokens: int) -> TargetedEdits:
+    try:
+        return provider.generate_structured(
+            system=SHARED_SYSTEM, prompt=prompt, schema=TargetedEdits,
+            prompt_version=TARGETED_PROMPT_VERSION, max_tokens=max_tokens,
+        ).parsed
+    except LLMError as exc:
+        raise SystemExit(f"Resume tailoring failed: {exc}") from exc
+
+
+def generate_targeted_edits(
+    candidates: list[SourceParagraph],
+    job_block_text: str,
+    *,
+    provider: Optional[LLMProvider] = None,
+) -> tuple[dict[int, str], list[str], list[str]]:
+    """Returns ({index: new_text}, missing_skills, warnings). A rewrite longer than its original
+    is never applied (the layout is fixed, so a longer line would push the page count): it is sent
+    back once with the exact overshoot, and dropped with a warning if it is still too long."""
+    if not candidates:
+        return {}, [], []
+    provider = provider or get_provider()
+    lines = "\n".join(f"[{p.index}] (limit {len(p.text)} chars) {p.text}" for p in candidates)
+    prompt = (
+        job_block_text
+        + f"RESUME PARAGRAPHS THAT MAY BE REWORDED:\n{lines}\n\n"
+        + "TASK: reword a paragraph only where you can truthfully use this job's own keywords. "
+        "Return rewrites ONLY for paragraphs you change (leave the others out). Each new text must "
+        "be SHORTER than its limit (aim for about 90% of it) and must not add any fact that is not in "
+        "that paragraph. Also list up to 5 skills the posting asks for that none of these paragraphs "
+        "show (missing_skills), as short phrases."
+    )
+    result = _ask(provider, prompt, EDITS_MAX_TOKENS)
+    by_index = {p.index: p for p in candidates}
+    edits: dict[int, str] = {}
+    too_long: dict[int, str] = {}
+    for r in result.rewrites:
+        original = by_index.get(r.index)
+        new = " ".join(r.text.split())
+        if original is None or not new or new == original.text.strip():
+            continue
+        if len(new) > len(original.text):
+            too_long[r.index] = new
+        else:
+            edits[r.index] = new
+
+    warnings: list[str] = []
+    if too_long:
+        retry_lines = "\n".join(
+            f"[{i}] limit {len(by_index[i].text)} chars; your draft was {len(t)} chars: {t}" for i, t in too_long.items()
+        )
+        retry = _ask(
+            provider,
+            job_block_text
+            + f"Your rewrites were too long for a fixed-layout resume:\n{retry_lines}\n\n"
+            "TASK: shorten each draft to under its limit, keeping the keywords and every fact. "
+            "Return only these paragraphs. Set missing_skills to an empty list.",
+            EDITS_MAX_TOKENS,
+        )
+        for r in retry.rewrites:
+            original = by_index.get(r.index)
+            new = " ".join(r.text.split())
+            if original is not None and r.index in too_long and new and len(new) <= len(original.text):
+                edits[r.index] = new
+                too_long.pop(r.index)
+        for i in too_long:
+            warnings.append(f"A rewrite of paragraph {i} stayed longer than the original, so the original wording was kept.")
+    return edits, [s.strip() for s in result.missing_skills if s.strip()][:5], warnings
