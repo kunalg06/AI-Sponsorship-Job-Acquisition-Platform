@@ -1,5 +1,5 @@
 {
-  "decision": "FAIL",
+  "decision": "PASS",
   "date": "2026-11-30",
   "oracle": "SPEC.md",
   "oracle_confidence": "high",
@@ -11,8 +11,8 @@
   },
   "p1": {
     "total": 9,
-    "full": 8,
-    "percentage": 89,
+    "full": 9,
+    "percentage": 100,
     "minimum": 80,
     "target": 90
   },
@@ -28,13 +28,13 @@
   },
   "overall": {
     "total": 17,
-    "full": 13,
-    "percentage": 76,
+    "full": 14,
+    "percentage": 82,
     "minimum": 80
   },
   "none": 0,
   "waived": false,
   "critical_gaps": [],
   "report": "_bmad-output/test-artifacts/traceability-matrix.md",
-  "notes": "Re-evaluated after FR-01 and FR-07. Remaining P1: NFR-02 (stage start times are not recorded)."
+  "notes": "Re-evaluated after NFR-02 stage start times. Remaining non-FULL items are all P2: FR-08, FR-10, NFR-05."
 }

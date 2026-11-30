@@ -65,7 +65,7 @@
     {
       "id": "NFR-02",
       "priority": "P1",
-      "coverage": "PARTIAL"
+      "coverage": "FULL"
     },
     {
       "id": "FR-08",
@@ -90,14 +90,14 @@
   ],
   "totals": {
     "requirements": 17,
-    "full": 13,
-    "partial": 3,
+    "full": 14,
+    "partial": 2,
     "integration_only": 1,
     "none": 0
   },
   "tests": {
-    "pytest_cases": 502,
+    "pytest_cases": 506,
     "playwright": 34,
-    "added_after_first_run": 19
+    "added_after_first_run": 23
   }
 }

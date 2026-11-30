@@ -199,6 +199,9 @@ def run_pipeline(settings: Settings, job_id: int, *, provider: Optional[LLMProvi
         if job is None:
             raise LookupError(f"No job with id {job_id}")
 
+        # Each stage records when it started (here) and when it finished (`*_checked_at`, written by the
+        # update_* call); a failure records its own time in the error. SPEC NFR-02.
+        set_pipeline_fields(conn, job_id, sponsor_started_at=_now())
         register = connect_register(settings.sponsors_db)
         try:
             verdict = check_sponsor_status(register, job["employer_name_for_sponsor_check"])
@@ -212,6 +215,7 @@ def run_pipeline(settings: Settings, job_id: int, *, provider: Optional[LLMProvi
 
         # Salary is whatever the posting states, verbatim; blank when it does not. No threshold
         # table or SOC guess is applied (the old table had no recorded source or version date).
+        set_pipeline_fields(conn, job_id, salary_started_at=_now())
         salary_text = (job["salary_raw"] or "").strip()
         update_salary_verdict(
             conn, job_id, status="stated" if salary_text else None, reason=None, offered=None,
@@ -244,6 +248,7 @@ def _score_match(settings: Settings, conn, job, provider) -> Optional[dict]:
         profile_conn.close()
     if profile is None:
         return None  # leaves match_score NULL: absence of information, shown as unresolved
+    set_pipeline_fields(conn, job["id"], match_started_at=_now())
     try:
         result = score_job_match(job["raw_text"], profile, provider=provider)
     except SystemExit as exc:
@@ -365,6 +370,13 @@ def job_detail(settings: Settings, job_id: int) -> Optional[dict]:
                 "checked_at": job["sponsor_checked_at"],
             },
             "salary": {"text": (job["salary_raw"] or "").strip() or None},
+            # When each stage started and finished (null until it has run). A failed stage has a start and
+            # no finish; its failure time is stage_error.at.
+            "stage_times": {
+                "sponsor": {"started_at": job["sponsor_started_at"], "finished_at": job["sponsor_checked_at"]},
+                "salary": {"started_at": job["salary_started_at"], "finished_at": job["salary_checked_at"]},
+                "match": {"started_at": job["match_started_at"], "finished_at": job["match_checked_at"]},
+            },
             "sponsor_override": {
                 "kind": job["sponsor_override"], "note": job["sponsor_override_note"], "at": job["sponsor_override_at"],
             } if job["sponsor_override"] else None,

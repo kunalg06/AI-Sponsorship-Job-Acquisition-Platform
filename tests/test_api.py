@@ -304,6 +304,9 @@ def test_rerun_records_a_retryable_match_failure_and_a_later_rerun_recovers(clie
     body = failed.json()
     assert body["stage_error"]["stage"] == "match" and body["stage_error"]["retryable"] is True
     assert body["sponsor"]["status"] == "confirmed" and body["match"]["score"] is None  # other stages survive; no fake score
+    match_times = body["stage_times"]["match"]
+    assert match_times["started_at"] and match_times["finished_at"] is None  # it started, and never finished
+    assert body["stage_times"]["sponsor"]["started_at"] <= body["stage_times"]["sponsor"]["finished_at"]
 
     monkeypatch.setattr(job_service, "score_job_match", lambda *a, **k: SimpleNamespace(score=74, matched_skills=["python"], missing_skills=[], reasoning="ok"))
     recovered = client.post(f"/api/jobs/{job_id}/rerun").json()
