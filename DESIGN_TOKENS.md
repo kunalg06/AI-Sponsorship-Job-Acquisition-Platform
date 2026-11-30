@@ -20,7 +20,7 @@ System UI stack. Scale: page title 24/32 semibold; section title 14/20 semibold;
 Numbers in tables use tabular figures.
 
 ## Space, radius, borders
-4 px base (Tailwind scale). Radius: controls 8 px, cards 10 px, pills full. Borders 1 px `--border`.
+4 px base (Tailwind scale). Radius: controls and cards 10 px (`--radius-lg`), pills full, small icon buttons 4 px. Borders 1 px `--border`.
 
 ## Motion
 Only colour and opacity transitions up to 150 ms. Disabled under `prefers-reduced-motion`.

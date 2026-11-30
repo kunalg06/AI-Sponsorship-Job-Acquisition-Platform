@@ -193,8 +193,6 @@ Flat by design. There are no shadows anywhere. Depth is conveyed by tonal layeri
 
 One corner radius does most of the work: 10 px (`--radius-lg`) on cards, buttons, inputs, callouts, disclosures and nav links. Pills (badges, counts) are fully rounded. Small icon buttons use a 4 px radius. Borders are always 1 px; there are no side-stripe accents.
 
-(Note: `DESIGN_TOKENS.md` still says controls are 8 px; the code uses 10 px everywhere because Tailwind's `rounded-lg` resolves to the 10 px token.)
-
 ## Components
 
 Soft and approachable: hairline borders, generous corners, plain verbs.
