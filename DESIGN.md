@@ -181,7 +181,7 @@ An app shell: a sticky 208 px sidebar of six labelled destinations on the left, 
 
 Spacing follows a 4 px base. Siblings use `gap` (12 to 16 px between cards, 8 px inside clusters), cards pad 20 px, and page sections separate by 24 px. The reading order follows the task: the dashboard leads with the four key numbers, the Jobs page leads with the list (the intake form leads only when there are no jobs yet), and the job page runs verdict, evidence, then actions.
 
-Tables scroll horizontally inside their container on narrow screens (the jobs table keeps a 48 rem minimum width); the page itself never scrolls sideways.
+The Jobs list adapts to the room it has, not to the window: with the sidebar showing, the list is far narrower than the viewport, so below 56 rem of list width (a window under about 1200 px) each job stacks into one row (title and employer, then sponsor, match and stage badges, then date and Open) and a "Sort by" select replaces the column headers. At 56 rem and above it is a full table. The page never scrolls sideways at any width.
 
 ## Elevation & Depth
 

@@ -17,6 +17,13 @@ import { needsReview } from "@/lib/job-rules";
 import { useApi } from "@/lib/use-api";
 
 type SortKey = "role" | "sponsor" | "match" | "stage" | "added";
+const SORT_PRESETS: [SortKey, SortDir, string][] = [
+  ["added", "desc", "Newest first"],
+  ["match", "desc", "Match, highest first"],
+  ["role", "asc", "Role, A to Z"],
+  ["sponsor", "asc", "Sponsor, most certain first"],
+  ["stage", "asc", "Stage"],
+];
 const SPONSOR_RANK: Record<string, number> = { confirmed: 0, user_confirmed: 0, fuzzy_match: 1, cannot_verify: 2, skipped: 3, not_found: 4 };
 // Mirrors the backend's MATCH_THRESHOLD; the job page shows the value the backend reports.
 const MATCH_ADVISORY_LINE = 70;
@@ -61,6 +68,9 @@ export default function Jobs() {
       return (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * dir;
     });
   }, [list.data, sort, query, reviewOnly]);
+  const sortOptions = SORT_PRESETS.some(([k, d]) => k === sort.key && d === sort.dir)
+    ? SORT_PRESETS
+    : [...SORT_PRESETS, [sort.key, sort.dir, `Custom: ${sort.key}, ${sort.dir === "asc" ? "ascending" : "descending"}`] as [SortKey, SortDir, string]];
   const hasJobs = (list.data?.length ?? 0) > 0;
   const reviewCount = (list.data ?? []).filter(needsReview).length;
   const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "match" || key === "added" ? "desc" : "asc" }));
@@ -142,11 +152,21 @@ export default function Jobs() {
               </Disclosure>
               {rows.length === 0 && <p className="text-sm text-muted-foreground">No jobs match this filter.</p>}
               {rows.length > 0 && (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[48rem] text-left text-sm">
+                // The table adapts to the room it is given, not the window: with the sidebar showing, a 900px window leaves the
+                // list about 600px, so below 56rem of container width each job stacks into one row instead of scrolling sideways.
+                <div className="@container">
+                  <div className="mb-3 @4xl:hidden">
+                    <Field id="job-sort" label="Sort by" className="max-w-xs">
+                      <select id="job-sort" className={inputClass} value={`${sort.key}:${sort.dir}`} onChange={(e) => { const [key, dir] = e.target.value.split(":"); setSort({ key: key as SortKey, dir: dir as SortDir }); }}>
+                        {sortOptions.map(([key, dir, label]) => <option key={`${key}:${dir}`} value={`${key}:${dir}`}>{label}</option>)}
+                      </select>
+                    </Field>
+                  </div>
+                  <div className="overflow-x-auto">
+                  <table role="table" className="w-full text-left text-sm @max-4xl:block">
                     <caption className="sr-only">Jobs, sortable by column. Use the Details button on a row for more.</caption>
-                    <thead>
-                      <tr className="border-b border-border">
+                    <thead role="rowgroup" className="@max-4xl:hidden">
+                      <tr role="row" className="border-b border-border">
                         <th scope="col" className="w-8"><span className="sr-only">Details</span></th>
                         <SortHeader label="Role" active={sort.key === "role"} dir={sort.dir} onSort={() => toggleSort("role")} />
                         <SortHeader label="Sponsor" active={sort.key === "sponsor"} dir={sort.dir} onSort={() => toggleSort("sponsor")} />
@@ -156,34 +176,34 @@ export default function Jobs() {
                         <th scope="col" className="w-16"><span className="sr-only">Open the job</span></th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup" className="@max-4xl:block">
                       {rows.map((j) => {
                         const isOpen = open.has(j.id);
                         return (
                           <Fragment key={j.id}>
-                            <tr className="border-t border-border align-top">
-                              <td className="py-2">
+                            <tr role="row" className="border-t border-border align-top @max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-center @max-4xl:gap-x-2 @max-4xl:gap-y-1 @max-4xl:py-2">
+                              <td role="cell" className="py-2 @max-4xl:w-9 @max-4xl:py-0">
                                 <button type="button" onClick={() => toggleOpen(j.id)} aria-expanded={isOpen} aria-controls={`job-detail-${j.id}`} className="grid size-9 place-items-center rounded pointer-coarse:size-11 text-muted-foreground hover:bg-muted hover:text-foreground">
                                   <ChevronRight size={16} aria-hidden className={isOpen ? "rotate-90" : ""} />
                                   <span className="sr-only">{isOpen ? "Hide" : "Show"} details for {j.job_title}</span>
                                 </button>
                               </td>
-                              <td className="py-2 pr-3">
+                              <td role="cell" className="py-2 pr-3 @max-4xl:min-w-0 @max-4xl:basis-[calc(100%-2.75rem)] @max-4xl:py-0 @max-4xl:pr-0">
                                 <Link className="inline-flex min-h-9 items-center font-medium text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`}>{j.job_title}</Link>
                                 <div className="text-xs text-muted-foreground">{j.company_name ?? "Employer not identified"}{j.location ? ` - ${j.location}` : ""}</div>
                               </td>
-                              <td className="py-2 pr-3"><SponsorBadge status={j.sponsor_status} override={j.sponsor_override} /></td>
-                              <td className="py-2 pr-3">
+                              <td role="cell" className="py-2 pr-3 @max-4xl:ml-11 @max-4xl:py-0 @max-4xl:pr-0"><SponsorBadge status={j.sponsor_status} override={j.sponsor_override} /></td>
+                              <td role="cell" className="py-2 pr-3 @max-4xl:py-0 @max-4xl:pr-0">
                                 {j.match_score !== null ? <Badge tone={j.match_score >= MATCH_ADVISORY_LINE ? "ok" : "warn"}>{j.match_score}% match</Badge> : <Badge>{j.workflow_stage === "SALARY_CHECKED" ? "Scoring..." : "Not scored"}</Badge>}
                               </td>
-                              <td className="py-2 pr-3"><StageBadge stage={j.workflow_stage} /></td>
-                              <td className="py-2 text-xs text-muted-foreground">{new Date(j.created_at).toLocaleDateString("en-GB")}</td>
-                              <td className="py-2 text-right"><Link className="inline-flex min-h-9 items-center px-2 text-sm text-primary underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`} aria-label="Open job">Open</Link></td>
+                              <td role="cell" className="py-2 pr-3 @max-4xl:py-0 @max-4xl:pr-0"><StageBadge stage={j.workflow_stage} /></td>
+                              <td role="cell" className="py-2 text-xs text-muted-foreground @max-4xl:py-0">{new Date(j.created_at).toLocaleDateString("en-GB")}</td>
+                              <td role="cell" className="py-2 text-right @max-4xl:ml-auto @max-4xl:py-0"><Link className="inline-flex min-h-9 items-center px-2 text-sm text-primary underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`} aria-label="Open job">Open</Link></td>
                             </tr>
                             {isOpen && (
-                              <tr id={`job-detail-${j.id}`} className="bg-muted/40">
-                                <td />
-                                <td colSpan={6} className="pb-3 pr-3 pt-2">
+                              <tr role="row" id={`job-detail-${j.id}`} className="bg-muted/40 @max-4xl:block">
+                                <td role="cell" className="@max-4xl:hidden" />
+                                <td role="cell" colSpan={6} className="pb-3 pr-3 pt-2 @max-4xl:block @max-4xl:pl-11">
                                   <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
                                     <div className="flex gap-2"><dt className="text-muted-foreground">Salary:</dt><dd>{j.salary_raw ?? "Not stated in the posting"}</dd></div>
                                     <div className="flex gap-2"><dt className="text-muted-foreground">Source:</dt><dd>{sourceLabel(j.source)}</dd></div>
@@ -199,6 +219,7 @@ export default function Jobs() {
                       })}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
             </>

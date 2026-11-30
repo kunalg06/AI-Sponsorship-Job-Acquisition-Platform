@@ -28,6 +28,18 @@ test.describe("Jobs list", () => {
     await expect(matchHeader).toHaveAttribute("aria-sort", "ascending");
   });
 
+  test("in a narrow window the jobs stack instead of scrolling sideways, and Sort by replaces the headers", async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 900 });
+    await page.goto("/jobs");
+    await expect(page.getByRole("link", { name: J.senior.title })).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBe(0);
+    await expect(page.getByRole("columnheader", { name: /Match/ })).toBeHidden();
+    await page.getByLabel("Sort by").selectOption("match:desc");
+    const top = Object.values(J).reduce((a, b) => ((b.score ?? -1) > (a.score ?? -1) ? b : a));
+    await expect(page.locator("tbody tr").first().getByRole("link").first()).toHaveText(top.title);
+  });
+
   test("the filter narrows the table and says how many are shown", async ({ page }) => {
     await page.getByLabel("Filter").fill(J.docs.company.split(" ")[0]);
     await expect(page.getByText(ONE)).toBeVisible();
