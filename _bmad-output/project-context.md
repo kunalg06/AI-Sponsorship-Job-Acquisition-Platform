@@ -34,7 +34,7 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 
 **MCP** - `mcp>=1.28.1`; `src/mcp_server` keeps its four tools (SPEC §7.4): `check_sponsor`, `check_salary_threshold`, `track_application`, `list_applications`.
 
-**Quality gate** - no CI, no linter, no Python type checker. The tests are the only gate: `uv run --extra dev python -m pytest tests` (471 pass). Frontend gate: `npx tsc --noEmit` and `npm run build`; there are no frontend tests.
+**Quality gate** - no CI, no linter, no Python type checker. The tests are the only gate: `uv run --extra dev python -m pytest tests` (471 pass). Frontend gate: `npx tsc --noEmit`, `npm run build`, and the Playwright browser suite in `frontend/e2e` (`npm run test:e2e` from `frontend/`, 16 tests, no Ollama needed; see `frontend/e2e/README.md`).
 
 **Run** - `.\start.ps1` (API :8000, UI :3000). Ollama is optional at startup.
 
@@ -86,6 +86,8 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 - DB tests use real SQLite in `tmp_path`; never touch `data/*.db`.
 - LLM tests inject a `FakeProvider` (has `model` and `generate_structured(..., max_tokens=None)`), count `calls`, and assert request shape and schema validation. New provider-calling functions must accept `provider=` so they stay injectable.
 - `tests/test_documents_workflow.py` stubs `convert_docx_to_pdf` with an autouse fixture (`fake_pdf`) - LibreOffice is slow and optional. Override it to test the failure path.
+- **Browser tests** (`frontend/e2e`, Playwright, installed Chrome): select by role/label, not `data-testid`; they run on ports 3100/8100 against a seeded throwaway folder (`APP_DATA_DIR=.e2e-data`, built by `e2e/support/seed.py`), never the real `data/`. Tests that mutate data use their own seeded job or restore it. Stop the earlier run before starting another (ports).
+- Tab titles come from route `metadata` (route `layout.tsx` files); a client-side `document.title` assignment does not stick in Next. The root layout's title template does not apply to `app/page.tsx` itself.
 - Test absent/uncertain cases as first-class: redacted employer, missing salary, no profile, malformed LLM output, Ollama down, duplicate job, locked DB.
 - API tests use `fastapi.testclient.TestClient(create_app(settings))` with a `tmp_path` `Settings`; test the HTTP contract (status, `detail.category`, `retryable`), not just the service call.
 - No coverage tool or threshold; "every module has a test file" is the bar.

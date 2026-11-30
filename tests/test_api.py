@@ -138,3 +138,26 @@ def test_cors_allows_only_local_frontend_origin(client):
         "/api/health", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"}
     )
     assert "access-control-allow-origin" not in bad.headers
+
+
+def test_app_data_dir_env_moves_every_store_and_the_resume_folder(tmp_path, monkeypatch):
+    """The browser tests rely on this: APP_DATA_DIR must redirect all four DBs, generated files and
+    the resume folder, so a test run can never touch the real data/ or cv/ folders."""
+    from services.settings import Settings
+
+    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("GENERATED_CV_DIR", raising=False)
+    monkeypatch.delenv("RESUME_DIR", raising=False)
+    s = Settings.from_env()
+    assert {s.sponsors_db.parent, s.jobs_db.parent, s.profile_db.parent, s.roadmap_db.parent} == {tmp_path}
+    assert s.generated_dir.parent == tmp_path and s.resume_dir.parent == tmp_path
+
+
+def test_without_app_data_dir_the_defaults_are_the_project_folders(monkeypatch):
+    from services.settings import Settings
+
+    monkeypatch.delenv("APP_DATA_DIR", raising=False)
+    monkeypatch.delenv("RESUME_DIR", raising=False)
+    s = Settings.from_env()
+    assert s.jobs_db.parent.name == "data"
+    assert s.resume_dir.parts[-2:] == ("cv", "my-resume")

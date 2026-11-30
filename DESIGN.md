@@ -26,5 +26,5 @@ One accent colour (blue) marks interactive and primary things. Colour never carr
 | Job table: no sorting, empty header cell, no scope | Sortable headers with `aria-sort`, visually hidden "Details" header, `scope="col"` |
 | 12 px labels everywhere, weak type scale | Type scale in DESIGN_TOKENS.md; labels 13 px, body 14 px |
 | Small click targets | Min height 36 px, 44 px on coarse pointers |
-| Same tab title on every page | `PageHeader` sets `document.title` |
+| Same tab title on every page | Route `metadata` with a title template (`%s - Sponsorship Jobs`); verified by a browser test |
 | Repeated input/label classes | `Field`, `inputClass` shared |

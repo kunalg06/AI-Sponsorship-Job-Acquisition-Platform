@@ -59,10 +59,6 @@ export default function JobPage() {
     return () => clearInterval(timer);
   }, [scoring, reload]);
 
-  useEffect(() => {
-    if (data) document.title = `${data.extracted.job_title} - Sponsorship Jobs`;
-  }, [data]);
-
   if (loading && !data) return <p className="text-sm text-muted-foreground">Loading...</p>;
   if (error || !data) return <p role="alert" className="text-sm text-danger">{error ?? "Not found"}</p>;
   const j: JobDetail = data;

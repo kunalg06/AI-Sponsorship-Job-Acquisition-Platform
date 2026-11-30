@@ -1,0 +1,76 @@
+# Browser tests (Playwright)
+
+End-to-end tests for the Next.js UI, run in your installed Chrome against a **throwaway copy of the app**.
+They never touch your real `data/`, `cv/` or the app on ports 3000/8000, and they need no Ollama.
+
+## Run
+
+From `frontend/`:
+
+```powershell
+npm run test:e2e          # headless, whole suite (builds the UI, seeds data, starts both servers)
+npm run test:e2e:ui       # Playwright's interactive UI
+npx playwright test e2e/jobs-list.spec.ts --headed      # one file, visible browser
+npx playwright test --debug                              # step through
+npm run test:e2e:report   # open the last HTML report
+```
+
+Requirements: Chrome installed, `uv` and Node on PATH. Ports 3100 and 8100 must be free (stop any
+earlier test run). The first run builds the UI into `frontend/.next-e2e` (about 30 s).
+
+## How isolation works
+
+- `playwright.config.ts` starts the API with `APP_DATA_DIR=<repo>/.e2e-data` and the UI on 3100 with
+  `API_ORIGIN` pointing at port 8100 and `NEXT_DIST_DIR=.next-e2e` (the proxy target is fixed at build time).
+- `e2e/support/seed.py` wipes `.e2e-data/` and rebuilds it through the app's own domain functions: seven jobs
+  in known states, a tiny sponsor register, and generated PDFs for one job. It **refuses to run** unless
+  `APP_DATA_DIR` is set and is not the real `data/` folder.
+- Because the model is not running, tests cover everything that does not call it: the jobs list, sorting and
+  filtering, the job page, sponsor override, application tracking and document downloads. Intake, CV upload and
+  document generation are covered by the pytest suite with a fake provider.
+
+## Seeded jobs (titles are the stable handle; ids depend on insertion order)
+
+| Title | State | Used by |
+|---|---|---|
+| Senior Data Engineer | confirmed sponsor, 82%, link saved | list expand, summary |
+| ML Engineer | not on register, 92%, no salary, no link | sorting, override test |
+| Platform Engineer | digest import, approximate match, needs review | review banner |
+| Backend Developer | still being scored (no error) | scoring state |
+| Data Scientist | documents generated (PDF, Word) | download test |
+| Applied Test Role / Discard Test Role | ready for review | apply / discard tests |
+
+Tests that change data use their own job (or restore it, like the override test), so the order of tests does not matter.
+
+## Structure
+
+```
+e2e/
+  *.spec.ts                 Given/When/Then tests, one file per area
+  support/fixtures/index.ts `test` with `api` (direct API client) and `openJob(title)`
+  support/helpers/api.ts    jobIdByTitle
+  support/seed.py           the seeded data above
+```
+
+## Conventions
+
+- Select by role, label and visible text (`getByRole`, `getByLabel`), not `data-testid`: the UI follows
+  `UI_STANDARDS.md`, so accessible names are the contract and the tests double as an accessibility check.
+- One behaviour per test; assert the outcome the user sees. Wait with web-first assertions (`expect(...).toBeVisible()`),
+  never fixed sleeps.
+- New seeded data goes in `seed.py`, keyed by a unique title.
+- Traces, screenshots and video are kept only on failure (`test-results/`, git-ignored).
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `port 3100/8100 is already in use` | An earlier run is still alive. Stop it (`Get-NetTCPConnection -LocalPort 3100,8100`), then rerun. |
+| `chrome` channel not found | Install Google Chrome, or change `channel` in `playwright.config.ts` and run `npx playwright install chromium`. |
+| API starts but pages show 500 | The UI build points at the wrong API. Delete `frontend/.next-e2e` and rerun so it rebuilds with `API_ORIGIN`. |
+| `Refusing to seed` | `APP_DATA_DIR` is unset or is the real `data/`. Use the default (`<repo>/.e2e-data`). |
+| A test passes alone but fails in the suite | It depends on data another test changed. Give it its own seeded job in `seed.py`. |
+
+## CI notes
+
+No CI exists yet. A job would need Node, `uv`, Chrome, and `npm run test:e2e`; set `CI=1` for one retry.
