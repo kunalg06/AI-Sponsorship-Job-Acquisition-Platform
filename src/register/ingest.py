@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import re
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
-from register.db import SponsorRecord, connect, count, replace_all
+from register.db import SponsorRecord, connect, count, record_import, replace_all
 from register.normalize import normalize_name
 
 _DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
@@ -75,6 +77,9 @@ def ingest(source: str, db_path: str) -> dict:
     try:
         loaded = replace_all(conn, records)
         total = count(conn)
+        imported_at = datetime.now(timezone.utc).isoformat()
+        record_import(conn, source=source, source_updated=source_updated, imported_at=imported_at,
+                      file_sha256=hashlib.sha256(csv_text.encode("utf-8")).hexdigest(), rows_loaded=loaded)
     finally:
         conn.close()
 
@@ -83,4 +88,5 @@ def ingest(source: str, db_path: str) -> dict:
         "source_updated": source_updated,
         "rows_loaded": loaded,
         "rows_in_db": total,
+        "imported_at": imported_at,
     }

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import io
+from datetime import datetime, timedelta, timezone
 
 import docx
 import pytest
@@ -145,6 +146,18 @@ def test_override_is_recorded_separately_and_survives_a_rerun(settings):
     rerun = svc.run_pipeline(settings, job_id, skip_match=True)
     assert rerun["sponsor_override"]["kind"] == "not_applicable"  # a re-run never overwrites the user's decision
     assert rerun["sponsor"]["status"]  # the register verdict is still reported on its own
+
+
+def test_override_records_a_utc_timestamp_and_clearing_removes_it(settings):
+    """SPEC FR-04: a user override carries an audit record and timestamp."""
+    before = datetime.now(timezone.utc)
+    job_id = _job(settings)
+    out = svc.set_sponsor_override(settings, job_id, "confirmed", "HR email")
+    at = datetime.fromisoformat(out["sponsor_override"]["at"])
+    assert at.tzinfo is not None and at.utcoffset() == timedelta(0)  # stored as UTC
+    assert before - timedelta(seconds=2) <= at <= datetime.now(timezone.utc) + timedelta(seconds=2)
+    assert svc.job_detail(settings, job_id)["sponsor_override"]["at"] == out["sponsor_override"]["at"]  # it persists
+    assert svc.set_sponsor_override(settings, job_id, "clear")["sponsor_override"] is None
 
 
 def test_override_removes_the_cannot_verify_review_item_and_can_be_cleared(settings):

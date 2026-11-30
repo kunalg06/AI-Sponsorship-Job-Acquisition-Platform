@@ -323,3 +323,129 @@ def test_replace_all_stays_under_the_sqlite_bound_parameter_limit():
     raises OperationalError at ingest time, so the batch size is capped by that
     limit rather than free to be tuned upward for throughput."""
     assert INSERT_BATCH_ROWS * 8 <= 32766
+
+
+# --------------------------------------------------------------------------- download and import record (SPEC FR-01)
+
+URL = "https://assets.publishing.service.gov.uk/media/2026-11-27_-_Worker_and_Temporary_Worker.csv"
+
+
+class _FakeResponse:
+    def __init__(self, data: bytes):
+        self._data = data
+
+    def read(self):
+        return self._data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _serve(monkeypatch, data: bytes, seen: list | None = None):
+    def fake_urlopen(url, timeout=None):
+        if seen is not None:
+            seen.append((url, timeout))
+        return _FakeResponse(data)
+    monkeypatch.setattr(ingest_module.urllib.request, "urlopen", fake_urlopen)
+
+
+def test_ingest_downloads_a_url_and_records_where_when_and_which_file(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from register.db import get_last_import
+
+    seen: list = []
+    _serve(monkeypatch, SAMPLE_CSV.encode("utf-8-sig"), seen)  # the real file starts with a byte-order mark
+    db_path = tmp_path / "sponsors.db"
+    before = datetime.now(timezone.utc)
+
+    summary = ingest_module.ingest(URL, str(db_path))
+
+    assert seen == [(URL, 60)]  # fetched once, with a timeout
+    assert summary["rows_loaded"] == 4 and summary["source_updated"] == "2026-11-27"
+    conn = connect(db_path)
+    try:
+        record = get_last_import(conn)
+        assert record["source"] == URL and record["source_updated"] == "2026-11-27" and record["rows_loaded"] == 4
+        assert len(record["file_sha256"]) == 64
+        at = datetime.fromisoformat(record["imported_at"])
+        assert at.utcoffset() == timedelta(0) and before - timedelta(seconds=2) <= at <= datetime.now(timezone.utc) + timedelta(seconds=2)
+    finally:
+        conn.close()
+
+
+def test_the_file_fingerprint_changes_only_when_the_file_changes(tmp_path, monkeypatch):
+    from register.db import get_last_import
+
+    db_path = tmp_path / "sponsors.db"
+    hashes = []
+    for csv_text in (SAMPLE_CSV, SAMPLE_CSV, SAMPLE_CSV + " NEW CO LIMITED,Leeds,,Worker (A rating),Skilled Worker\n"):
+        _serve(monkeypatch, csv_text.encode("utf-8"))
+        ingest_module.ingest(URL, str(db_path))
+        conn = connect(db_path)
+        try:
+            hashes.append(get_last_import(conn)["file_sha256"])
+        finally:
+            conn.close()
+    assert hashes[0] == hashes[1] != hashes[2]
+
+
+def test_a_failed_download_leaves_the_existing_register_untouched(tmp_path, monkeypatch):
+    import urllib.error
+    from register.db import get_last_import
+
+    db_path = tmp_path / "sponsors.db"
+    csv_path = tmp_path / "register.csv"
+    csv_path.write_text(SAMPLE_CSV, encoding="utf-8")
+    ingest_module.ingest(str(csv_path), str(db_path))
+
+    def broken(url, timeout=None):
+        raise urllib.error.URLError("network down")
+    monkeypatch.setattr(ingest_module.urllib.request, "urlopen", broken)
+    with pytest.raises(urllib.error.URLError):
+        ingest_module.ingest(URL, str(db_path))
+
+    conn = connect(db_path)
+    try:
+        assert count(conn) == 4 and get_last_import(conn)["source"] == str(csv_path)  # nothing wiped, no new record
+    finally:
+        conn.close()
+
+
+def test_a_download_that_is_not_a_register_is_refused_and_changes_nothing(tmp_path, monkeypatch):
+    from register.db import get_last_import
+
+    db_path = tmp_path / "sponsors.db"
+    csv_path = tmp_path / "register.csv"
+    csv_path.write_text(SAMPLE_CSV, encoding="utf-8")
+    ingest_module.ingest(str(csv_path), str(db_path))
+
+    _serve(monkeypatch, b"<html><body>Service unavailable</body></html>")
+    with pytest.raises(ValueError, match="missing expected columns"):
+        ingest_module.ingest(URL, str(db_path))
+
+    conn = connect(db_path)
+    try:
+        assert count(conn) == 4 and get_last_import(conn)["source"] == str(csv_path)
+    finally:
+        conn.close()
+
+
+def test_a_database_created_before_import_records_gains_the_table_without_losing_data(tmp_path):
+    import sqlite3
+    from register.db import get_last_import
+
+    db_path = tmp_path / "old.db"
+    old = sqlite3.connect(db_path)
+    old.execute("CREATE TABLE sponsors (id INTEGER PRIMARY KEY, organisation_name TEXT NOT NULL, trading_name TEXT, match_key TEXT NOT NULL, town_city TEXT, county TEXT, rating TEXT, route TEXT NOT NULL, source_updated TEXT)")
+    old.execute("INSERT INTO sponsors (organisation_name, match_key, route) VALUES ('OLD LTD', 'old', 'Skilled Worker')")
+    old.commit()
+    old.close()
+
+    conn = connect(db_path)
+    try:
+        assert count(conn) == 1 and get_last_import(conn) is None  # existing rows kept, no import recorded yet
+    finally:
+        conn.close()

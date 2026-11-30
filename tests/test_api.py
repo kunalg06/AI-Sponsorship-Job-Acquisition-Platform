@@ -231,3 +231,81 @@ def test_intake_rejects_a_non_http_url_with_a_non_retryable_validation_error(cli
 def test_intake_rejects_an_over_long_posting_before_calling_the_model(client):
     res = client.post("/api/jobs/intake", json={"raw_text": "x" * 60_001})
     assert res.status_code == 422
+
+
+# --------------------------------------------------------------------------- the retry path: POST /api/jobs/{id}/rerun (SPEC NFR-02)
+
+def _seed_job_for_sponsor(settings, employer="Acme Widgets Limited") -> int:
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        return insert_job(
+            conn, "raw posting text " * 4,
+            JobExtraction(job_title="Data Engineer", company_name=employer, is_agency_posting=False, employer_name_for_sponsor_check=employer),
+        )
+    finally:
+        conn.close()
+
+
+def _job_count(settings) -> int:
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def _add_profile(settings):
+    from resume.db import connect as connect_profile, insert_profile
+    from resume.extract import ResumeProfile
+
+    conn = connect_profile(settings.profile_db)
+    try:
+        insert_profile(conn, "resume text", ResumeProfile(seniority="senior", core_skills=["python"], domains=["data"], past_roles=["DE"], summary="s"))
+    finally:
+        conn.close()
+
+
+def test_rerun_unknown_job_is_a_404(client):
+    assert client.post("/api/jobs/999/rerun").status_code == 404
+
+
+def test_rerun_recomputes_the_sponsor_check_without_creating_a_second_job(client, settings):
+    job_id = _seed_job_for_sponsor(settings)
+    first = client.post(f"/api/jobs/{job_id}/rerun").json()
+    assert first["sponsor"]["status"] == "not_found"
+
+    _seed_sponsor(settings)  # the register is refreshed later
+    second = client.post(f"/api/jobs/{job_id}/rerun")
+    assert second.status_code == 200 and second.json()["sponsor"]["status"] == "confirmed"
+    assert _job_count(settings) == 1  # a retry never duplicates the job
+
+
+def test_rerun_never_overwrites_the_users_override(client, settings):
+    job_id = _seed_job_for_sponsor(settings)
+    assert client.post(f"/api/jobs/{job_id}/sponsor-override", json={"kind": "not_applicable", "note": "Role is in Germany"}).status_code == 200
+    again = client.post(f"/api/jobs/{job_id}/rerun").json()
+    assert again["sponsor_override"]["kind"] == "not_applicable" and again["sponsor_override"]["note"] == "Role is in Germany"
+
+
+def test_rerun_records_a_retryable_match_failure_and_a_later_rerun_recovers(client, settings, monkeypatch):
+    import services.jobs as job_service
+    from types import SimpleNamespace
+
+    _seed_sponsor(settings)
+    _add_profile(settings)
+    job_id = _seed_job_for_sponsor(settings)
+
+    def model_down(*args, **kwargs):
+        raise SystemExit("Cannot reach Ollama. Start Ollama, then retry.")
+
+    monkeypatch.setattr(job_service, "score_job_match", model_down)
+    failed = client.post(f"/api/jobs/{job_id}/rerun")
+    assert failed.status_code == 200  # the failure is data on the job, not a server error
+    body = failed.json()
+    assert body["stage_error"]["stage"] == "match" and body["stage_error"]["retryable"] is True
+    assert body["sponsor"]["status"] == "confirmed" and body["match"]["score"] is None  # other stages survive; no fake score
+
+    monkeypatch.setattr(job_service, "score_job_match", lambda *a, **k: SimpleNamespace(score=74, matched_skills=["python"], missing_skills=[], reasoning="ok"))
+    recovered = client.post(f"/api/jobs/{job_id}/rerun").json()
+    assert recovered["stage_error"] is None and recovered["match"]["score"] == 74
+    assert _job_count(settings) == 1

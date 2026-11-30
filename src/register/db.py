@@ -22,6 +22,17 @@ CREATE TABLE IF NOT EXISTS sponsors (
 );
 CREATE INDEX IF NOT EXISTS idx_sponsors_match_key ON sponsors(match_key);
 
+-- One row per import: where the register came from, when, and a fingerprint of the file (SPEC FR-01).
+-- Additive, so existing databases gain it on next connect; replace_all() never touches it.
+CREATE TABLE IF NOT EXISTS register_imports (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    source_updated TEXT,
+    imported_at TEXT NOT NULL,
+    file_sha256 TEXT NOT NULL,
+    rows_loaded INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sponsor_overrides (
     id INTEGER PRIMARY KEY,
     organisation_name TEXT NOT NULL,
@@ -240,3 +251,17 @@ def lookup_override(conn: sqlite3.Connection, match_key: str) -> Optional[sqlite
 
 def list_overrides(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM sponsor_overrides ORDER BY organisation_name").fetchall()
+
+
+def record_import(conn: sqlite3.Connection, *, source: str, source_updated: str | None, imported_at: str, file_sha256: str, rows_loaded: int) -> None:
+    with conn:
+        conn.execute(
+            "INSERT INTO register_imports (source, source_updated, imported_at, file_sha256, rows_loaded) VALUES (?, ?, ?, ?, ?)",
+            (source, source_updated, imported_at, file_sha256, rows_loaded),
+        )
+
+
+def get_last_import(conn: sqlite3.Connection) -> dict | None:
+    """The most recent import record (source URL or path, import time, file fingerprint), or None if never imported."""
+    row = conn.execute("SELECT * FROM register_imports ORDER BY id DESC LIMIT 1").fetchone()
+    return dict(row) if row else None
