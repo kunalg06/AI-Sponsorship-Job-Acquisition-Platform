@@ -1,0 +1,103 @@
+{
+  "generated": "2026-11-30",
+  "coverage_basis": "acceptance_criteria",
+  "requirements": [
+    {
+      "id": "FR-02",
+      "priority": "P0",
+      "coverage": "FULL"
+    },
+    {
+      "id": "FR-04",
+      "priority": "P0",
+      "coverage": "FULL"
+    },
+    {
+      "id": "NFR-03",
+      "priority": "P0",
+      "coverage": "FULL"
+    },
+    {
+      "id": "SEC-13",
+      "priority": "P0",
+      "coverage": "FULL"
+    },
+    {
+      "id": "FR-01",
+      "priority": "P1",
+      "coverage": "FULL"
+    },
+    {
+      "id": "FR-03",
+      "priority": "P1",
+      "coverage": "FULL"
+    },
+    {
+      "id": "FR-05",
+      "priority": "P1",
+      "coverage": "FULL"
+    },
+    {
+      "id": "FR-06",
+      "priority": "P1",
+      "coverage": "FULL"
+    },
+    {
+      "id": "FR-07",
+      "priority": "P1",
+      "coverage": "FULL"
+    },
+    {
+      "id": "FR-09",
+      "priority": "P1",
+      "coverage": "FULL"
+    },
+    {
+      "id": "FR-11",
+      "priority": "P1",
+      "coverage": "FULL"
+    },
+    {
+      "id": "NFR-01",
+      "priority": "P1",
+      "coverage": "FULL"
+    },
+    {
+      "id": "NFR-02",
+      "priority": "P1",
+      "coverage": "PARTIAL"
+    },
+    {
+      "id": "FR-08",
+      "priority": "P2",
+      "coverage": "INTEGRATION-ONLY"
+    },
+    {
+      "id": "FR-10",
+      "priority": "P2",
+      "coverage": "PARTIAL"
+    },
+    {
+      "id": "NFR-04",
+      "priority": "P2",
+      "coverage": "FULL"
+    },
+    {
+      "id": "NFR-05",
+      "priority": "P2",
+      "coverage": "PARTIAL"
+    }
+  ],
+  "totals": {
+    "requirements": 17,
+    "full": 13,
+    "partial": 3,
+    "integration_only": 1,
+    "none": 0
+  },
+  "tests": {
+    "pytest_cases": 502,
+    "playwright": 34,
+    "added_after_first_run": 19
+  }
+}

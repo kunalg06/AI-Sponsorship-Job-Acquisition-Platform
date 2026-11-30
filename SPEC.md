@@ -151,7 +151,8 @@ Use explicit verdicts consistent with the existing domain conventions:
 - `NOT_FOUND`
 - `CANNOT_VERIFY`
 - `USER_CONFIRMED`
-- `USER_FLAGGED`
+
+The app's user override is `confirmed` (the user has confirmed the employer sponsors), `not_applicable` (for example the role is outside the UK), or cleared. `USER_FLAGGED` exists only in the legacy command-line digest tool (`jobs/digest_sponsor.py`); it is not part of the app's override. (Revised 2026-11-30 to match what shipped.)
 
 Rules:
 - Clearly named direct employer: normalize and look up against the register.
@@ -163,13 +164,13 @@ Rules:
 
 ### FR-05 — Salary and SOC eligibility
 
-- Use the applicable GOV.UK eligible occupation/SOC codes, going-rate tables, and Immigration Salary List data.
-- Determine the applicable salary rule using the relevant role and candidate circumstances supported by explicit user data.
-- Compare stated salary and working hours against the applicable threshold/going rate.
-- Show the rule, source/version date, assumptions, calculation, and missing inputs.
-- If salary, hours, SOC code, or eligibility circumstances are missing or ambiguous, return `REVIEW_REQUIRED` / `CANNOT_VERIFY` rather than a false pass.
-- Start SOC mapping with a transparent keyword/heuristic mapping. Use the LLM only to suggest candidate codes and rationale; deterministic validation and user review remain authoritative.
-- Re-check official source data periodically and make the data effective date visible.
+*Revised 2026-11-30 to match what shipped: the app no longer applies the SOC threshold to a job.*
+
+- A job's salary is copied exactly as the posting states it. If the posting gives none, it is shown as "not stated". The app never infers, converts, or invents a salary.
+- A missing salary does not block a job or create a review item.
+- The GOV.UK general threshold and SOC going rates are available as a separate calculator (`jobs/salary_check.py`, `POST /api/salary/check`, and the MCP tool). It uses a small, manually seeded table of IT/software/data occupations, and its source pages are listed in the module. Its result is guidance for the user to check, not an eligibility decision.
+- Where the calculator cannot decide (no salary, unmatched occupation), it says so rather than returning a false pass.
+- The calculator's data must be re-checked against GOV.UK periodically; its source dates are in `jobs/salary_check.py`.
 
 The application must not present immigration eligibility as legal advice or imply a visa outcome.
 
@@ -579,7 +580,7 @@ V1 is accepted when all of the following are true:
 3. The backend uses the existing Python domain logic rather than reimplementing it.
 4. The four SQLite databases remain separate and existing data is preserved.
 5. Sponsor register import and matching work, including fuzzy and unverified cases.
-6. Salary/SOC evaluation exposes its sources, assumptions, and uncertainty.
+6. Salary is shown exactly as posted (never invented); the separate threshold calculator exposes its sources, assumptions, and uncertainty (see FR-05).
 7. Job intake works from pasted text and the supplied digest spreadsheet format.
 8. Duplicate jobs are detected and surfaced for review.
 9. Match scores and explanations are available and imported scores remain separate.

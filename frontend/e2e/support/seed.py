@@ -76,6 +76,7 @@ def main() -> None:
         jid5 = make("docs")  # has generated documents (PDF + Word)
         make("apply")     # mutated by the "I applied" test
         make("discard")   # mutated by the Discard test
+        make("genflow")   # the Generate documents test (it uploads a CV first, so it runs after the profile tests)
         jid8 = make("followup")  # applied five days ago: a day 3 follow-up is due (the follow-up test completes it)
         mark_applied(conn, jid8)
         with conn:

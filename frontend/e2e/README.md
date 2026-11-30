@@ -1,7 +1,7 @@
 # Browser tests (Playwright)
 
 End-to-end tests for the Next.js UI, run in your installed Chrome against a **throwaway copy of the app**.
-They never touch your real `data/`, `cv/` or the app on ports 3000/8000, and they need no Ollama.
+They never touch your real `data/`, `cv/` or the app on ports 3000/8000, and they need no Ollama: a small stand-in server (`e2e/support/fake-ollama.mjs`, port 11500) answers the model calls, so the real app code runs end to end.
 
 ## Run
 
@@ -47,7 +47,7 @@ The seed also creates a roadmap (goal and three milestones). No CV is seeded, so
 
 Tests that change data use their own job (or restore it, like the override test), so the order of tests does not matter.
 
-`digest-import.spec.ts` adds jobs, so it runs in its own Playwright project (`imports`) that depends on the main one and runs last. Totals asserted elsewhere (for example `9 of 9 shown`) are for the seeded data only, and come from `seed-data.json`, so they are never typed twice.
+`digest-import.spec.ts` (adds jobs) and `generate-documents.spec.ts` (uploads a CV, which the Profile specs assert is absent) change shared data, so they run in their own Playwright project (`imports`) that depends on the main one and runs last. Totals asserted elsewhere (for example `9 of 9 shown`) are for the seeded data only, and come from `seed-data.json`, so they are never typed twice.
 
 ## Structure
 
