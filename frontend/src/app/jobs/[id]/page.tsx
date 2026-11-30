@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -38,10 +38,30 @@ export default function JobPage() {
     }
   }
 
+  // A job at SALARY_CHECKED with no recorded error is still being scored by the local model (the
+  // pipeline writes each stage as it goes). Refresh until it moves on; give up after 5 minutes.
+  const scoring = data?.workflow_stage === "SALARY_CHECKED" && !data.stage_error;
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    if (!scoring) return;
+    setGaveUp(false);
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - started > 5 * 60 * 1000) {
+        clearInterval(timer);
+        setGaveUp(true);
+      } else {
+        void reload();
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [scoring, reload]);
+
   if (loading && !data) return <p className="text-sm text-muted-foreground">Loading...</p>;
   if (error || !data) return <p role="alert" className="text-sm text-danger">{error ?? "Not found"}</p>;
   const j: JobDetail = data;
   const x = j.extracted;
+  const waiting = scoring && !gaveUp;
 
   return (
     <>
@@ -62,7 +82,15 @@ export default function JobPage() {
         </Card>
       )}
 
-      {j.unresolved.length > 0 && (
+      {waiting && (
+        <Card className="mb-4">
+          <p role="status" className="text-sm text-muted-foreground">
+            Scoring this job against your profile with the local model. This page refreshes by itself; it can take a minute.
+          </p>
+        </Card>
+      )}
+
+      {!waiting && j.unresolved.length > 0 && (
         <Card className="mb-4 border-warning">
           <CardTitle>Needs your review - unresolved</CardTitle>
           <ul className="list-disc space-y-1 pl-5 text-sm">{j.unresolved.map((u) => <li key={u}>{u}</li>)}</ul>
@@ -107,7 +135,7 @@ export default function JobPage() {
 
         <Card>
           <CardTitle>Match against your profile</CardTitle>
-          {j.match.score === null ? <Badge>Not scored</Badge> : <Badge tone={j.match.score >= j.match.threshold ? "ok" : "warn"}>{j.match.score}% (advisory line {j.match.threshold}%)</Badge>}
+          {j.match.score === null ? <Badge>{waiting ? "Scoring..." : "Not scored"}</Badge> : <Badge tone={j.match.score >= j.match.threshold ? "ok" : "warn"}>{j.match.score}% (advisory line {j.match.threshold}%)</Badge>}
           {j.match.reasoning && <p className="mt-2 text-sm">{j.match.reasoning}</p>}
           {j.match.matched_skills.length > 0 && <p className="mt-2 text-sm"><strong>Matched:</strong> {j.match.matched_skills.join(", ")}</p>}
           {j.match.missing_skills.length > 0 && <p className="mt-1 text-sm"><strong>Missing or weak:</strong> {j.match.missing_skills.join(", ")}</p>}
