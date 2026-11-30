@@ -40,7 +40,7 @@ export function DashboardSummary() {
       label: "Need your review",
       value: list ? list.filter(needsReview).length : null,
       href: "/jobs?review=1",
-      hint: "Unsettled sponsor result or stage",
+      hint: "Sponsor result waiting for your decision",
       attention: true,
     },
     {

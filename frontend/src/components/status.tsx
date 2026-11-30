@@ -51,7 +51,7 @@ export function SystemStrip() {
     <Card className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle className="mb-0">System</CardTitle>
-        <Button size="sm" variant="ghost" onClick={() => { health.reload(); llm.reload(); }} aria-label="Refresh health">
+        <Button variant="ghost" onClick={() => { health.reload(); llm.reload(); }} aria-label="Refresh health">
           <RefreshCw size={14} aria-hidden /> Refresh
         </Button>
       </div>

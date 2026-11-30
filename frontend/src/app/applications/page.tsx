@@ -41,7 +41,7 @@ export default function Applications() {
                   <Badge tone="warn">Day {r.milestone} follow-up</Badge>{" "}
                   <Link className="inline-flex min-h-9 items-center text-primary underline pointer-coarse:min-h-11" href={`/jobs/${r.job_id}`}>{r.job_title}</Link> at {r.company_name ?? "unknown employer"}
                 </span>
-                <Button size="sm" variant="primary" onClick={() => done(r.job_id, r.milestone)}>Mark follow-up done</Button>
+                <Button variant="primary" onClick={() => done(r.job_id, r.milestone)}>Mark follow-up done</Button>
               </li>
             ))}
           </ul>

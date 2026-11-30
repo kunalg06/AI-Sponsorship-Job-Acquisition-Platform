@@ -2,14 +2,14 @@ import { Badge } from "@/components/ui/badge";
 
 // Presentation only: maps backend status strings to a label plus tone.
 // Status is always shown as text, never by colour alone.
-type Tone = "ok" | "warn" | "bad" | "neutral";
+type Tone = "ok" | "warn" | "bad" | "neutral" | "quiet";
 
 const SPONSOR: Record<string, [string, Tone]> = {
   confirmed: ["Register match", "ok"],
   user_confirmed: ["You confirmed", "ok"],
   fuzzy_match: ["Approximate match - review", "warn"],
   cannot_verify: ["Cannot verify", "warn"],
-  not_found: ["Not on register", "bad"],
+  not_found: ["Not on register", "quiet"],
   user_flagged: ["You flagged", "bad"],
   skipped: ["Skipped", "neutral"],
 };

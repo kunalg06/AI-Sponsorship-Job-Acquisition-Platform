@@ -133,7 +133,7 @@ export function OutreachCard({ jobId, bare = false }: { jobId: number; bare?: bo
 export function ApplicationActions({ jobId, status, onChange }: { jobId: number; status: string | null; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirm, setConfirm] = useState<"applied" | "discarded" | null>(null);
   const [done, setDone] = useState<string | null>(null);
   async function act(action: "applied" | "discarded") {
     setBusy(true);
@@ -141,7 +141,7 @@ export function ApplicationActions({ jobId, status, onChange }: { jobId: number;
     setDone(null);
     try {
       await api.setApplication(jobId, action);
-      setConfirmDiscard(false);
+      setConfirm(null);
       setDone(action === "applied" ? "Recorded as applied. Day 3, 7 and 14 follow-up reminders have started." : "Marked as discarded. It stays in your records.");
       onChange();
     } catch (e) {
@@ -153,18 +153,24 @@ export function ApplicationActions({ jobId, status, onChange }: { jobId: number;
   return (
     <Card>
       <CardTitle>Application</CardTitle>
-      <p className="mb-3 text-sm">Status: <Badge tone={status === "applied" ? "ok" : "neutral"}>{status ?? "not applied"}</Badge></p>
+      <p className="mb-3 text-sm">Status: <Badge tone={status === "applied" ? "ok" : "neutral"}>{status === "applied" ? "Applied" : status === "discarded" ? "Discarded" : "Not applied yet"}</Badge></p>
       <p className="mb-3 text-xs text-muted-foreground">Marking applied only records it here and starts day 3, 7 and 14 follow-up reminders. Nothing is submitted for you. There is no undo yet, so mark it only once you have applied yourself.</p>
-      {confirmDiscard ? (
-        <div role="group" aria-label="Confirm discard" className="flex flex-wrap items-center gap-3">
-          <span className="text-sm">Discard this job? It is marked discarded and cannot be un-discarded from here.</span>
-          <Button variant="danger" onClick={() => act("discarded")} disabled={busy}>Yes, discard</Button>
-          <Button variant="ghost" onClick={() => setConfirmDiscard(false)} disabled={busy}>Keep it</Button>
+      {confirm ? (
+        <div role="group" aria-label={confirm === "applied" ? "Confirm applied" : "Confirm discard"} className="flex flex-wrap items-center gap-3">
+          <span className="text-sm">
+            {confirm === "applied"
+              ? "Mark this job as applied? This starts follow-up reminders and cannot be undone from here."
+              : "Discard this job? It is marked discarded and cannot be un-discarded from here."}
+          </span>
+          <Button variant={confirm === "applied" ? "primary" : "danger"} onClick={() => act(confirm)} disabled={busy}>
+            {confirm === "applied" ? "Yes, I applied" : "Yes, discard"}
+          </Button>
+          <Button variant="ghost" onClick={() => setConfirm(null)} disabled={busy}>Not yet</Button>
         </div>
       ) : (
         <div className="flex gap-3">
-          <Button variant="primary" onClick={() => act("applied")} disabled={busy || status === "applied"}>I applied</Button>
-          <Button variant="danger" onClick={() => setConfirmDiscard(true)} disabled={busy || status === "discarded"}>Discard</Button>
+          <Button variant="primary" onClick={() => setConfirm("applied")} disabled={busy || status === "applied"}>I applied</Button>
+          <Button variant="danger" onClick={() => setConfirm("discarded")} disabled={busy || status === "discarded"}>Discard</Button>
         </div>
       )}
       {done && <p role="status" className="mt-3 text-sm text-success">{done}</p>}
@@ -210,14 +216,14 @@ export function SponsorOverrideCard({
       <CardTitle>Sponsorship override</CardTitle>
       <p className="mb-3 text-sm text-muted-foreground">
         The register could not confirm this employer. If you have checked it yourself, or the role is outside the UK, record that here.
-        This only changes how the job is labelled; it never stops you generating documents or applying.
+        "UK register not applicable" is for a role in another country or one that needs no sponsorship. This only changes how the job is labelled; it never stops you generating documents or applying.
       </p>
       <Field id="override-note" label={'Note (optional, e.g. "confirmed by HR email" or "role is in Germany")'}>
         <input id="override-note" className={inputClass} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <div className="mt-3 flex flex-wrap gap-3">
         <Button onClick={() => apply("confirmed")} disabled={busy}>I confirmed this employer sponsors</Button>
-        <Button onClick={() => apply("not_applicable")} disabled={busy}>UK register not applicable (other country / no sponsorship needed)</Button>
+        <Button onClick={() => apply("not_applicable")} disabled={busy}>UK register not applicable</Button>
         {current && <Button variant="ghost" onClick={() => apply("clear")} disabled={busy}>Clear my override</Button>}
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}

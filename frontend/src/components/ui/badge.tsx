@@ -6,10 +6,11 @@ const tones = {
   warn: "bg-warning/15 text-warning",
   bad: "bg-danger/15 text-danger",
   neutral: "bg-muted text-muted-foreground",
+  quiet: "bg-muted text-muted-foreground",
 } as const;
 
 // Colour is never the only cue: ok / warn / bad carry an icon as well as the text.
-const icons = { ok: CircleCheck, warn: CircleAlert, bad: CircleX, neutral: null } as const;
+const icons = { ok: CircleCheck, warn: CircleAlert, bad: CircleX, neutral: null, quiet: CircleX } as const;
 
 export function Badge({
   tone = "neutral",

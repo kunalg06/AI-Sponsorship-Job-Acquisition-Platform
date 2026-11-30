@@ -28,7 +28,7 @@ export default function Roadmap() {
       <PageHeader title="Roadmap" description="Preparation milestones toward your goal." />
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {saveError && <p role="alert" className="text-sm text-danger">{saveError}</p>}
-      <p role="status" className="sr-only">{saved}</p>
+      <p role="status" className="mb-3 text-sm text-success">{saved}</p>
       {data && (
         <Card>
           <CardTitle>{data.goal ? `${data.goal.description} (target ${data.goal.target_date})` : "No goal set"}</CardTitle>

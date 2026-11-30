@@ -56,7 +56,7 @@ export default function Profile() {
           {data && !data.has_resume && <p className="mb-3 text-sm text-muted-foreground">No CV yet.</p>}
           {data?.note && <p className="mb-3 text-sm text-warning">{data.note}</p>}
           <label className="mb-1 block text-xs text-muted-foreground" htmlFor="cv-file">{data?.has_resume ? "Replace your CV (.docx or .txt)" : "Upload your CV (.docx or .txt)"}</label>
-          <input id="cv-file" type="file" accept=".docx,.txt,.md" disabled={busy} className="text-sm" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+          <input id="cv-file" type="file" accept=".docx,.txt,.md" disabled={busy} className="min-h-9 w-full max-w-md cursor-pointer rounded-lg border border-border-strong bg-background text-sm text-muted-foreground file:mr-3 file:min-h-9 file:cursor-pointer file:border-0 file:border-r file:border-border-strong file:bg-muted file:px-3.5 file:text-sm file:font-medium file:text-foreground hover:file:bg-border disabled:opacity-60" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
           {busy && <p role="status" className="mt-3 text-sm text-muted-foreground">Reading your CV with the local model... (about a minute on a 6 GB GPU)</p>}
           {saved && !busy && <p role="status" className="mt-3 text-sm text-success">Saved {saved}. Your previous CV file, if any, is kept in the resume folder under "previous".</p>}
           {uploadError && (

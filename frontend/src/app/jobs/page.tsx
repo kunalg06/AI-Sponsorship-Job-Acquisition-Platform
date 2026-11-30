@@ -54,7 +54,12 @@ export default function Jobs() {
       }
     };
     const dir = sort.dir === "asc" ? 1 : -1;
-    return [...filtered].sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * dir);
+    // Under the default order (newest first) the jobs that need a decision lead; any column the user picks sorts plainly.
+    const reviewFirst = sort.key === "added" && sort.dir === "desc";
+    return [...filtered].sort((a, b) => {
+      if (reviewFirst && needsReview(a) !== needsReview(b)) return needsReview(a) ? -1 : 1;
+      return (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * dir;
+    });
   }, [list.data, sort, query, reviewOnly]);
   const hasJobs = (list.data?.length ?? 0) > 0;
   const reviewCount = (list.data ?? []).filter(needsReview).length;
@@ -108,7 +113,7 @@ export default function Jobs() {
           <p className="mb-3 text-xs text-muted-foreground">Jobs here come only from postings you paste and digest files you import. Nothing is scraped or fetched from job boards; the link is the one you saved with the posting.</p>
           {reviewCount > 0 && (
             <Callout tone="warn" title={`${reviewCount} ${reviewCount === 1 ? "job needs" : "jobs need"} your review`} className="mb-3">
-              The sponsor check is approximate or could not be verified, or a check needs your decision. Open the job to resolve it.
+              The sponsor check is approximate or could not be verified, or a check needs your decision. Open the job to resolve it. Under the default order these are listed first.
             </Callout>
           )}
           {list.error && <p role="alert" className="text-sm text-danger">{list.error}</p>}
@@ -120,11 +125,21 @@ export default function Jobs() {
                   <input id="job-filter" type="search" className={inputClass} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Role, company or location" />
                 </Field>
                 <label className="flex min-h-9 items-center gap-2 text-[13px]">
-                  <input type="checkbox" checked={reviewOnly} onChange={(e) => setReviewOnly(e.target.checked)} className="size-4 accent-[var(--primary)]" />
+                  <input type="checkbox" checked={reviewOnly} onChange={(e) => setReviewOnly(e.target.checked)} className="size-5 accent-[var(--primary)]" />
                   Needs review only
                 </label>
                 <p className="ml-auto text-xs text-muted-foreground" role="status">{rows.length} of {list.data.length} shown</p>
               </div>
+              <Disclosure title="What the sponsor labels mean" className="mb-3">
+                <dl className="space-y-2 text-sm">
+                  {SPONSOR_LEGEND.map(([label, meaning]) => (
+                    <div key={label} className="grid gap-x-4 sm:grid-cols-[14rem_1fr]">
+                      <dt className="font-medium">{label}</dt>
+                      <dd className="text-muted-foreground">{meaning}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </Disclosure>
               {rows.length === 0 && <p className="text-sm text-muted-foreground">No jobs match this filter.</p>}
               {rows.length > 0 && (
                 <div className="overflow-x-auto">
@@ -153,7 +168,7 @@ export default function Jobs() {
                                 </button>
                               </td>
                               <td className="py-2 pr-3">
-                                <Link className="font-medium text-primary underline-offset-2 hover:underline" href={`/jobs/${j.id}`}>{j.job_title}</Link>
+                                <Link className="inline-flex min-h-9 items-center font-medium text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`}>{j.job_title}</Link>
                                 <div className="text-xs text-muted-foreground">{j.company_name ?? "Employer not identified"}{j.location ? ` - ${j.location}` : ""}</div>
                               </td>
                               <td className="py-2 pr-3"><SponsorBadge status={j.sponsor_status} override={j.sponsor_override} /></td>
@@ -184,16 +199,6 @@ export default function Jobs() {
                   </table>
                 </div>
               )}
-              <Disclosure title="What the sponsor labels mean" className="mt-4">
-                <dl className="space-y-2 text-sm">
-                  {SPONSOR_LEGEND.map(([label, meaning]) => (
-                    <div key={label} className="grid gap-x-4 sm:grid-cols-[14rem_1fr]">
-                      <dt className="font-medium">{label}</dt>
-                      <dd className="text-muted-foreground">{meaning}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </Disclosure>
             </>
           )}
         </section>
@@ -237,7 +242,7 @@ export default function Jobs() {
 
         <Card>
           <CardTitle>Import a job digest (.csv or .xlsx)</CardTitle>
-          <input type="file" accept=".csv,.xlsx" aria-label="Digest file" disabled={busy} onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} className="text-sm" />
+          <input type="file" accept=".csv,.xlsx" aria-label="Digest file" disabled={busy} onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} className="min-h-9 w-full max-w-md cursor-pointer rounded-lg border border-border-strong bg-background text-sm text-muted-foreground file:mr-3 file:min-h-9 file:cursor-pointer file:border-0 file:border-r file:border-border-strong file:bg-muted file:px-3.5 file:text-sm file:font-medium file:text-foreground hover:file:bg-border disabled:opacity-60" />
           {report && (
             <div className="mt-3 space-y-1 text-sm" role="status">
               <p>{report.imported.length} imported, {report.duplicates.length} duplicates skipped, {report.skipped.length} rows skipped, of {report.rows_read} read.</p>

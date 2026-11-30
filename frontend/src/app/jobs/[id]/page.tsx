@@ -60,6 +60,11 @@ export default function JobPage() {
     return () => clearInterval(timer);
   }, [scoring, reload]);
 
+  const heading = data ? `${data.extracted.job_title}${data.extracted.company_name ? ` - ${data.extracted.company_name}` : ""}` : null;
+  useEffect(() => {
+    if (heading) document.title = `${heading} - Sponsorship Jobs`;
+  }, [heading]);
+
   if (loading && !data) return <p className="text-sm text-muted-foreground">Loading...</p>;
   if (error || !data) return <p role="alert" className="text-sm text-danger">{error ?? "Not found"}</p>;
   const j: JobDetail = data;
@@ -116,8 +121,6 @@ export default function JobPage() {
       )}
 
       <div className="grid gap-4">
-        <SponsorOverrideCard jobId={j.id} current={j.sponsor_override} registerStatus={j.sponsor.status} onChange={reload} />
-
         <div className="grid items-start gap-4 md:grid-cols-2">
           <Card>
             <CardTitle>Sponsor register</CardTitle>
@@ -128,7 +131,7 @@ export default function JobPage() {
               <dl className="mt-2">
                 <Row k="Matched register entry" v={j.sponsor.matched_name} />
                 <Row k="Register location" v={[j.sponsor.town_city, j.sponsor.county].filter(Boolean).join(", ")} />
-                <Row k="Rating / route" v={`${j.sponsor.rating ?? "-"} / ${j.sponsor.route ?? "-"}`} />
+                <Row k="Licence rating / route" v={`${j.sponsor.rating ?? "-"} / ${j.sponsor.route ?? "-"}`} />
               </dl>
             )}
             {j.imported.sponsor_status && <p className="mt-2 text-xs text-muted-foreground">Imported sheet said "{j.imported.sponsor_status}" (an external assertion, not used as the result).</p>}
@@ -141,9 +144,11 @@ export default function JobPage() {
             {j.match.matched_skills.length > 0 && <p className="mt-2 text-sm"><strong>Matched:</strong> {j.match.matched_skills.join(", ")}</p>}
             {j.match.missing_skills.length > 0 && <p className="mt-1 text-sm"><strong>Missing or weak:</strong> {j.match.missing_skills.join(", ")}</p>}
             {j.imported.match_score !== null && <p className="mt-2 text-xs text-muted-foreground">Imported sheet score: {j.imported.match_score}% (kept separate).</p>}
-            <p className="mt-2 text-xs text-muted-foreground">Method: {j.match.method}</p>
+            <p className="mt-2 text-xs text-muted-foreground">Scoring method: {j.match.method}</p>
           </Card>
         </div>
+
+        <SponsorOverrideCard jobId={j.id} current={j.sponsor_override} registerStatus={j.sponsor.status} onChange={reload} />
 
         <Card>
           <CardTitle>Extracted from the posting</CardTitle>
