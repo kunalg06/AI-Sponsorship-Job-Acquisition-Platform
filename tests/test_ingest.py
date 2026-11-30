@@ -167,12 +167,14 @@ def test_busy_timeout_lets_a_concurrent_writer_wait_out_a_held_lock(tmp_path):
     )
 
     result: dict = {}
+    waiter_started = threading.Event()
 
     def waiting_writer():
         # Its own connection, opened and used entirely on this thread -
         # sqlite3 connections aren't safe to share across threads.
         conn2 = connect(db_path)
         start = time.perf_counter()
+        waiter_started.set()  # the hold below is timed from here, not from thread creation
         try:
             conn2.execute(
                 "INSERT INTO sponsors (organisation_name, match_key, route) VALUES (?, ?, ?)",
@@ -188,6 +190,7 @@ def test_busy_timeout_lets_a_concurrent_writer_wait_out_a_held_lock(tmp_path):
 
     waiter = threading.Thread(target=waiting_writer)
     waiter.start()
+    assert waiter_started.wait(timeout=5)
 
     hold_seconds = 0.5
     time.sleep(hold_seconds)

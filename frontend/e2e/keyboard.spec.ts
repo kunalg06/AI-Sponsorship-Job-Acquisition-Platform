@@ -1,4 +1,5 @@
 import { test, expect } from "./support/fixtures";
+import { seed } from "./support/seed-data";
 
 // SPEC NFR-05: everything must be operable from the keyboard, with visible focus.
 test.describe("Keyboard operation", () => {
@@ -23,7 +24,7 @@ test.describe("Keyboard operation", () => {
 
   test("a row's details open and close from the keyboard and report their state", async ({ page }) => {
     await page.goto("/jobs");
-    const toggle = page.getByRole("button", { name: /details for Senior Data Engineer/ });
+    const toggle = page.getByRole("button", { name: new RegExp(`details for ${seed.jobs.senior.title}`) });
     await toggle.focus();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await page.keyboard.press("Enter");

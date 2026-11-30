@@ -17,7 +17,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   fullyParallel: false, // one shared database
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
+  retries: 0, // the mutating specs (applications) are not retry-safe: a retry would find the job already changed
   reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }], ["junit", { outputFile: "test-results/junit.xml" }]],
   use: {
     baseURL: UI,
