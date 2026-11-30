@@ -6,6 +6,7 @@ model (Ollama) is needed. Safety: refuses to run unless APP_DATA_DIR is set and 
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -26,6 +27,7 @@ from services.settings import Settings  # noqa: E402
 
 
 def main() -> None:
+    seed = json.loads((Path(__file__).parent / "seed-data.json").read_text(encoding="utf-8"))
     target = os.environ.get("APP_DATA_DIR")
     if not target:
         sys.exit("Refusing to seed: APP_DATA_DIR is not set (this would touch the real data/).")
@@ -59,26 +61,26 @@ def main() -> None:
             set_pipeline_fields(conn, jid, workflow_stage=stage, stage_error=None)
             return jid
 
-        # 1 confirmed sponsor, with a saved posting link
-        job("Senior Data Engineer", "Acme Widgets Limited", "London, UK", "£75,000", sponsor="confirmed", score=82, stage="READY_FOR_USER_REVIEW", url="https://example.com/jobs/1")
-        # 2 not on the register: used for the override test
-        job("ML Engineer", "Harbourlight Analytics Ltd", "Manchester, UK", None, sponsor="not_found", score=92, stage="READY_FOR_USER_REVIEW")
-        # 3 digest import, approximate sponsor match: needs review
-        job("Platform Engineer", "Brightwater Systems", "Leeds, UK", "£60,000 - £70,000", sponsor="fuzzy_match", score=64, stage="REVIEW_REQUIRED", url="https://example.com/jobs/3", source="digest")
-        # 4 still being scored by the model
-        job("Backend Developer", "Cobalt Labs Ltd", "Bristol, UK", None, sponsor="not_found", score=None, stage="SALARY_CHECKED")
-        # 5 has generated documents (PDF + Word)
-        jid5 = job("Data Scientist", "Delta Insight Ltd", "Edinburgh, UK", "£70,000", sponsor="not_found", score=77, stage="DOCUMENTS_GENERATED")
-        # 6 and 7: mutated by the apply / discard tests
-        job("Applied Test Role", "Echo Works Ltd", "Cardiff, UK", None, sponsor="not_found", score=70, stage="READY_FOR_USER_REVIEW")
-        job("Discard Test Role", "Foxtrot Labs Ltd", "Glasgow, UK", None, sponsor="not_found", score=55, stage="READY_FOR_USER_REVIEW")
-        # 8 applied five days ago: a day 3 follow-up is due (the follow-up test completes it)
-        jid8 = job("Followup Test Role", "Gamma Works Ltd", "Belfast, UK", None, sponsor="not_found", score=68, stage="DOCUMENTS_GENERATED")
+        # Jobs live in seed-data.json, which the specs import too, so titles/scores/totals are never retyped.
+        # The comment on each says which test mutates or depends on it.
+        D = seed["jobs"]
+        def make(key):
+            d = D[key]
+            return job(d["title"], d["company"], d["location"], d["salary"], sponsor=d["sponsor"], score=d["score"],
+                       stage=d["stage"], url=d.get("url"), source=d.get("source"))
+
+        make("senior")    # confirmed sponsor with a saved posting link
+        make("ml")        # not on the register: the sponsorship-override test
+        make("platform")  # digest import, approximate sponsor match: needs review
+        make("scoring")   # still being scored by the model
+        jid5 = make("docs")  # has generated documents (PDF + Word)
+        make("apply")     # mutated by the "I applied" test
+        make("discard")   # mutated by the Discard test
+        jid8 = make("followup")  # applied five days ago: a day 3 follow-up is due (the follow-up test completes it)
         mark_applied(conn, jid8)
         with conn:
             conn.execute("UPDATE jobs SET applied_at = ? WHERE id = ?", ((datetime.now(timezone.utc) - timedelta(days=5)).isoformat(), jid8))
-        # 9 applied just now, with files: shown under "Recently applied"
-        jid9 = job("Shipped Role", "Hotel Systems Ltd", "Oxford, UK", "£80,000", sponsor="not_found", score=88, stage="DOCUMENTS_GENERATED")
+        jid9 = make("shipped")  # applied just now, with files: shown under "Recently applied"
         mark_applied(conn, jid9)
     finally:
         conn.close()
@@ -110,8 +112,9 @@ def main() -> None:
 
     rconn = roadmap_db.connect(s.roadmap_db)
     try:
-        roadmap_db.create_goal(rconn, "Secure a UK sponsorship role", "2027-03-31")
-        for order, (month, title) in enumerate([("Dec 2026", "Finish DSA fundamentals"), ("Jan 2027", "AI system design mock interviews"), ("Feb 2027", "Apply to 10 sponsor-register roles")]):
+        roadmap_db.create_goal(rconn, seed["roadmap"]["goal"], seed["roadmap"]["target"])
+        months = ["Dec 2026", "Jan 2027", "Feb 2027"]
+        for order, (month, title) in enumerate(zip(months, seed["roadmap"]["milestones"])):
             roadmap_db.insert_milestone(rconn, month, title, order)
     finally:
         rconn.close()

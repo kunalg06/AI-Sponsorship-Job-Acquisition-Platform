@@ -1,3 +1,4 @@
+import os
 import subprocess
 from unittest.mock import MagicMock
 
@@ -92,6 +93,8 @@ def test_convert_docx_to_pdf_actually_renders_a_real_docx_via_libreoffice(tmp_pa
     try:
         pdf_export_module._find_soffice()
     except PdfConversionError:
+        if os.environ.get("CI"):
+            pytest.fail("LibreOffice ('soffice') must be installed in CI so PDF rendering is actually tested")
         pytest.skip("LibreOffice ('soffice') not installed on this machine")
 
     import docx

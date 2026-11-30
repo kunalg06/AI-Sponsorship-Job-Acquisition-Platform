@@ -386,12 +386,14 @@ def test_try_claim_tailoring_lock_waits_out_a_real_held_write_lock_instead_of_ra
     conn1.execute("UPDATE jobs SET job_title = ? WHERE id = ?", ("Holding the write lock", job_id))
 
     result: dict = {}
+    waiter_started = threading.Event()
 
     def waiting_claimer():
         # Its own connection, opened and used entirely on this thread -
         # sqlite3 connections aren't safe to share across threads.
         conn2 = connect(db_path)
         start = time.perf_counter()
+        waiter_started.set()  # the hold below is timed from here, not from thread creation
         try:
             result["token"] = try_claim_tailoring_lock(conn2, job_id)
             result["elapsed"] = time.perf_counter() - start
@@ -403,6 +405,7 @@ def test_try_claim_tailoring_lock_waits_out_a_real_held_write_lock_instead_of_ra
 
     waiter = threading.Thread(target=waiting_claimer)
     waiter.start()
+    assert waiter_started.wait(timeout=5)
 
     hold_seconds = 0.5
     time.sleep(hold_seconds)

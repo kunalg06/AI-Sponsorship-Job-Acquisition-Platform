@@ -1,0 +1,18 @@
+{
+  "jobs": {
+    "senior":   {"title": "Senior Data Engineer", "company": "Acme Widgets Limited", "location": "London, UK", "salary": "£75,000", "sponsor": "confirmed", "score": 82, "stage": "READY_FOR_USER_REVIEW", "url": "https://example.com/jobs/1"},
+    "ml":       {"title": "ML Engineer", "company": "Harbourlight Analytics Ltd", "location": "Manchester, UK", "salary": null, "sponsor": "not_found", "score": 92, "stage": "READY_FOR_USER_REVIEW"},
+    "platform": {"title": "Platform Engineer", "company": "Brightwater Systems", "location": "Leeds, UK", "salary": "£60,000 - £70,000", "sponsor": "fuzzy_match", "score": 64, "stage": "REVIEW_REQUIRED", "url": "https://example.com/jobs/3", "source": "digest"},
+    "scoring":  {"title": "Backend Developer", "company": "Cobalt Labs Ltd", "location": "Bristol, UK", "salary": null, "sponsor": "not_found", "score": null, "stage": "SALARY_CHECKED"},
+    "docs":     {"title": "Data Scientist", "company": "Delta Insight Ltd", "location": "Edinburgh, UK", "salary": "£70,000", "sponsor": "not_found", "score": 77, "stage": "DOCUMENTS_GENERATED"},
+    "apply":    {"title": "Applied Test Role", "company": "Echo Works Ltd", "location": "Cardiff, UK", "salary": null, "sponsor": "not_found", "score": 70, "stage": "READY_FOR_USER_REVIEW"},
+    "discard":  {"title": "Discard Test Role", "company": "Foxtrot Labs Ltd", "location": "Glasgow, UK", "salary": null, "sponsor": "not_found", "score": 55, "stage": "READY_FOR_USER_REVIEW"},
+    "followup": {"title": "Followup Test Role", "company": "Gamma Works Ltd", "location": "Belfast, UK", "salary": null, "sponsor": "not_found", "score": 68, "stage": "DOCUMENTS_GENERATED"},
+    "shipped":  {"title": "Shipped Role", "company": "Hotel Systems Ltd", "location": "Oxford, UK", "salary": "£80,000", "sponsor": "not_found", "score": 88, "stage": "DOCUMENTS_GENERATED"}
+  },
+  "roadmap": {
+    "goal": "Secure a UK sponsorship role",
+    "target": "2027-03-31",
+    "milestones": ["Finish DSA fundamentals", "AI system design mock interviews", "Apply to 10 sponsor-register roles"]
+  }
+}

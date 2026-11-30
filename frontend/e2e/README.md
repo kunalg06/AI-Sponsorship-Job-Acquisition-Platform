@@ -47,7 +47,7 @@ The seed also creates a roadmap (goal and three milestones). No CV is seeded, so
 
 Tests that change data use their own job (or restore it, like the override test), so the order of tests does not matter.
 
-`digest-import.spec.ts` adds jobs, so it runs in its own Playwright project (`imports`) that depends on the main one and runs last. Totals asserted elsewhere (`9 of 9 shown`) are for the seeded data only.
+`digest-import.spec.ts` adds jobs, so it runs in its own Playwright project (`imports`) that depends on the main one and runs last. Totals asserted elsewhere (for example `9 of 9 shown`) are for the seeded data only, and come from `seed-data.json`, so they are never typed twice.
 
 ## Structure
 
@@ -57,7 +57,8 @@ e2e/
                             intake-validation, profile-upload, roadmap-settings, keyboard, digest-import)
   support/fixtures/index.ts `test` with `api` (direct API client) and `openJob(title)`
   support/helpers/api.ts    jobIdByTitle
-  support/seed.py           the seeded data above
+  support/seed.py           builds the seeded data above
+  support/seed-data.json    the seeded jobs and roadmap; seed.py and the specs both read it (via seed-data.ts)
 ```
 
 ## Conventions
@@ -66,7 +67,8 @@ e2e/
   `UI_STANDARDS.md`, so accessible names are the contract and the tests double as an accessibility check.
 - One behaviour per test; assert the outcome the user sees. Wait with web-first assertions (`expect(...).toBeVisible()`),
   never fixed sleeps.
-- New seeded data goes in `seed.py`, keyed by a unique title.
+- New seeded data goes in `seed-data.json` (and `seed.py` if it needs extra rows or files), keyed by a unique title. Specs import it from `support/seed-data`; do not retype titles, scores or totals.
+- A test that changes data restores it in `afterEach` (see the roadmap spec), or owns a seeded job that only it changes.
 - Traces, screenshots and video are kept only on failure (`test-results/`, git-ignored).
 
 ## Troubleshooting
@@ -81,4 +83,4 @@ e2e/
 
 ## CI notes
 
-No CI exists yet. A job would need Node, `uv`, Chrome, and `npm run test:e2e`; set `CI=1` for one retry.
+No CI exists yet. A job would need Node, `uv`, Chrome, and `npm run test:e2e`; retries are off (`retries: 0`) because the applications specs change seeded jobs and are not retry-safe; with `CI` set, the LibreOffice PDF test fails instead of skipping if `soffice` is missing.

@@ -29,11 +29,17 @@ test.describe("Digest import", () => {
     await expect(detail.getByRole("link", { name: /Open posting/ })).toHaveAttribute("href", "https://example.com/zephyr");
   });
 
+  // Self-contained: it imports the file itself first, so it passes alone, in any order, and after test 1.
   test("importing the same file again creates nothing new", async ({ page, api }) => {
-    const before = (await (await api.get("/api/jobs?limit=500")).json()).length;
+    const file = { name: "digest.csv", mimeType: "text/csv", buffer: Buffer.from(CSV) };
     await page.goto("/jobs");
-    await page.getByLabel("Digest file").setInputFiles({ name: "digest.csv", mimeType: "text/csv", buffer: Buffer.from(CSV) });
-    await expect(page.getByRole("status").filter({ hasText: "imported" })).toContainText("0 imported, 3 duplicates skipped, 1 rows skipped");
+    await page.getByLabel("Digest file").setInputFiles(file);
+    const report = page.getByRole("status").filter({ hasText: "imported" });
+    await expect(report).toContainText("of 4 read");
+    const before = (await (await api.get("/api/jobs?limit=500")).json()).length;
+
+    await page.getByLabel("Digest file").setInputFiles(file);
+    await expect(report).toContainText("0 imported, 3 duplicates skipped, 1 rows skipped");
     expect((await (await api.get("/api/jobs?limit=500")).json()).length).toBe(before);
   });
 

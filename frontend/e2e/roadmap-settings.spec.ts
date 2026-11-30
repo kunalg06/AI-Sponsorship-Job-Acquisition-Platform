@@ -1,21 +1,27 @@
 import { test, expect } from "./support/fixtures";
+import { resetMilestones } from "./support/helpers/api";
+import { seed } from "./support/seed-data";
+
+const [FIRST] = seed.roadmap.milestones;
+const TOTAL = seed.roadmap.milestones.length;
 
 test.describe("Roadmap", () => {
+  // Put the milestones back after every test, pass or fail, so a failure cannot leak into the next test.
+  test.afterEach(async ({ api }) => {
+    await resetMilestones(api);
+  });
+
   test("shows the goal and milestones, and a status change survives a reload", async ({ page }) => {
     await page.goto("/roadmap");
-    await expect(page.getByText("Secure a UK sponsorship role (target 2027-03-31)")).toBeVisible();
-    await expect(page.getByText("0 of 3 milestones done")).toBeVisible();
+    await expect(page.getByText(`${seed.roadmap.goal} (target ${seed.roadmap.target})`)).toBeVisible();
+    await expect(page.getByText(`0 of ${TOTAL} milestones done`)).toBeVisible();
 
-    const status = page.getByLabel("Status for Finish DSA fundamentals");
+    const status = page.getByLabel(`Status for ${FIRST}`);
     await status.selectOption("done");
-    await expect(page.getByText("1 of 3 milestones done")).toBeVisible();
+    await expect(page.getByText(`1 of ${TOTAL} milestones done`)).toBeVisible();
 
     await page.reload();
-    await expect(page.getByLabel("Status for Finish DSA fundamentals")).toHaveValue("done");
-
-    // restore, so the test can be rerun against the same data
-    await page.getByLabel("Status for Finish DSA fundamentals").selectOption("pending");
-    await expect(page.getByText("0 of 3 milestones done")).toBeVisible();
+    await expect(page.getByLabel(`Status for ${FIRST}`)).toHaveValue("done");
   });
 });
 
