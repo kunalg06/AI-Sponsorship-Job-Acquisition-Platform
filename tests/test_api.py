@@ -161,3 +161,73 @@ def test_without_app_data_dir_the_defaults_are_the_project_folders(monkeypatch):
     s = Settings.from_env()
     assert s.jobs_db.parent.name == "data"
     assert s.resume_dir.parts[-2:] == ("cv", "my-resume")
+
+
+# ---- HTTP contract gaps found by the test-automation review (see _bmad-output/test-artifacts/automation-summary.md)
+
+
+def _add_document(settings, job_id, kind, path):
+    from services import documents as docs
+
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        conn.executescript(docs._SCHEMA)
+        conn.execute(
+            "INSERT INTO generated_documents (job_id, kind, input_hash, model, prompt_version, path, created_at) VALUES (?,?,?,?,?,?,?)",
+            (job_id, kind, "h1", "fake-model", "v1", str(path), "2026-11-30T10:00:00+00:00"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_recent_applications_over_http_lists_only_applied_jobs_and_flags_missing_files(client, settings, tmp_path):
+    applied = _seed_job(settings)
+    never_applied = _seed_job(settings)
+    folder = settings.generated_dir / "acme-job1" / "abc"
+    folder.mkdir(parents=True)
+    (folder / "resume.pdf").write_bytes(b"%PDF-1.4 x")
+    _add_document(settings, applied, "resume_pdf", folder / "resume.pdf")
+    _add_document(settings, applied, "cover_letter_pdf", folder / "cover_letter.pdf")  # file was deleted from disk
+    _add_document(settings, never_applied, "resume_pdf", folder / "resume.pdf")
+    assert client.post(f"/api/applications/{applied}/action", json={"action": "applied"}).status_code == 200
+
+    rows = client.get("/api/applications/recent").json()
+
+    assert [r["id"] for r in rows] == [applied]  # the job that was never applied to is not listed
+    docs_by_kind = {d["kind"]: d for d in rows[0]["documents"]}
+    assert docs_by_kind["resume_pdf"]["exists"] is True
+    assert docs_by_kind["cover_letter_pdf"]["exists"] is False  # reported, not hidden and not a crash
+    assert {"job_title", "company_name", "applied_at", "sponsor_status", "folder"} <= set(rows[0])
+
+
+def test_recent_applications_is_an_empty_list_not_an_error_when_nothing_was_applied(client, settings):
+    _seed_job(settings)
+    res = client.get("/api/applications/recent")
+    assert res.status_code == 200 and res.json() == []
+
+
+@pytest.mark.parametrize("limit,status", [(0, 422), (-1, 422), (501, 422), (1, 200), (500, 200)])
+def test_jobs_list_limit_is_bounded_over_http(client, settings, limit, status):
+    _seed_job(settings)
+    assert client.get(f"/api/jobs?limit={limit}").status_code == status
+
+
+def test_unknown_job_is_a_404_not_a_server_error(client):
+    assert client.get("/api/jobs/9999").status_code == 404
+
+
+def test_unknown_document_download_is_a_404(client):
+    assert client.get("/api/documents/9999/download").status_code == 404
+
+
+def test_intake_rejects_a_non_http_url_with_a_non_retryable_validation_error(client):
+    res = client.post("/api/jobs/intake", json={"raw_text": "Senior Data Engineer at Acme Ltd, London. " * 3, "apply_url": "ftp://example.com/job"})
+    assert res.status_code == 422
+    detail = res.json()["detail"]
+    assert detail["category"] == "invalid_input" and detail["retryable"] is False
+
+
+def test_intake_rejects_an_over_long_posting_before_calling_the_model(client):
+    res = client.post("/api/jobs/intake", json={"raw_text": "x" * 60_001})
+    assert res.status_code == 422

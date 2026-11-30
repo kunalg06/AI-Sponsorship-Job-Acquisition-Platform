@@ -14,10 +14,13 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(root / "src"))
 
-from jobs.db import connect, insert_job, set_pipeline_fields, update_match_verdict, update_salary_verdict, update_sponsor_verdict  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from jobs.db import connect, insert_job, mark_applied, set_pipeline_fields, update_match_verdict, update_salary_verdict, update_sponsor_verdict  # noqa: E402
 from jobs.extract import JobExtraction  # noqa: E402
 from register.db import SponsorRecord, connect as connect_register, replace_all  # noqa: E402
 from register.normalize import make_match_key  # noqa: E402
+from roadmap import db as roadmap_db  # noqa: E402
 from services import documents as docs  # noqa: E402
 from services.settings import Settings  # noqa: E402
 
@@ -69,26 +72,49 @@ def main() -> None:
         # 6 and 7: mutated by the apply / discard tests
         job("Applied Test Role", "Echo Works Ltd", "Cardiff, UK", None, sponsor="not_found", score=70, stage="READY_FOR_USER_REVIEW")
         job("Discard Test Role", "Foxtrot Labs Ltd", "Glasgow, UK", None, sponsor="not_found", score=55, stage="READY_FOR_USER_REVIEW")
+        # 8 applied five days ago: a day 3 follow-up is due (the follow-up test completes it)
+        jid8 = job("Followup Test Role", "Gamma Works Ltd", "Belfast, UK", None, sponsor="not_found", score=68, stage="DOCUMENTS_GENERATED")
+        mark_applied(conn, jid8)
+        with conn:
+            conn.execute("UPDATE jobs SET applied_at = ? WHERE id = ?", ((datetime.now(timezone.utc) - timedelta(days=5)).isoformat(), jid8))
+        # 9 applied just now, with files: shown under "Recently applied"
+        jid9 = job("Shipped Role", "Hotel Systems Ltd", "Oxford, UK", "£80,000", sponsor="not_found", score=88, stage="DOCUMENTS_GENERATED")
+        mark_applied(conn, jid9)
     finally:
         conn.close()
 
-    out = s.generated_dir / "delta-insight-job5" / "abc123"
-    out.mkdir(parents=True)
     dconn = docs._conn(s)
     try:
-        with dconn:
-            for kind, fname, payload in [
-                ("resume_pdf", "resume.pdf", b"%PDF-1.4\n% seeded test resume\n"),
-                ("resume_docx", "resume.docx", b"PK seeded"),
-                ("cover_letter_pdf", "cover_letter.pdf", b"%PDF-1.4\n% seeded cover letter\n"),
-            ]:
-                (out / fname).write_bytes(payload)
-                dconn.execute(
-                    "INSERT INTO generated_documents (job_id, kind, input_hash, model, prompt_version, path, notes, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                    (jid5, kind, "abc123", "seed-model", "seed", str(out / fname), None, "2026-11-30T10:00:00+00:00"),
-                )
+        def add_docs(job_id, folder_name, files):
+            out = s.generated_dir / folder_name / "abc123"
+            out.mkdir(parents=True)
+            with dconn:
+                for kind, fname, payload in files:
+                    (out / fname).write_bytes(payload)
+                    dconn.execute(
+                        "INSERT INTO generated_documents (job_id, kind, input_hash, model, prompt_version, path, notes, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                        (job_id, kind, "abc123", "seed-model", "seed", str(out / fname), None, "2026-11-30T10:00:00+00:00"),
+                    )
+
+        add_docs(jid5, "delta-insight-job5", [
+            ("resume_pdf", "resume.pdf", b"%PDF-1.4\n% seeded test resume\n"),
+            ("resume_docx", "resume.docx", b"PK seeded"),
+            ("cover_letter_pdf", "cover_letter.pdf", b"%PDF-1.4\n% seeded cover letter\n"),
+        ])
+        add_docs(jid9, "hotel-systems-job9", [
+            ("resume_pdf", "resume.pdf", b"%PDF-1.4\n% shipped resume\n"),
+            ("cover_letter_pdf", "cover_letter.pdf", b"%PDF-1.4\n% shipped cover letter\n"),
+        ])
     finally:
         dconn.close()
+
+    rconn = roadmap_db.connect(s.roadmap_db)
+    try:
+        roadmap_db.create_goal(rconn, "Secure a UK sponsorship role", "2027-03-31")
+        for order, (month, title) in enumerate([("Dec 2026", "Finish DSA fundamentals"), ("Jan 2027", "AI system design mock interviews"), ("Feb 2027", "Apply to 10 sponsor-register roles")]):
+            roadmap_db.insert_milestone(rconn, month, title, order)
+    finally:
+        rconn.close()
     print(f"seeded {data}")
 
 

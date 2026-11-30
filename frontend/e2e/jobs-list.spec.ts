@@ -9,7 +9,7 @@ test.describe("Jobs list", () => {
   test("shows the where-jobs-come-from note and every seeded job", async ({ page }) => {
     await expect(page.getByText("come only from postings you paste")).toBeVisible();
     await expect(page.getByRole("link", { name: "Senior Data Engineer" })).toBeVisible();
-    await expect(page.getByText("7 of 7 shown")).toBeVisible();
+    await expect(page.getByText("9 of 9 shown")).toBeVisible();
   });
 
   test("sorting by Match puts the highest score first and sets aria-sort", async ({ page }) => {
@@ -24,7 +24,7 @@ test.describe("Jobs list", () => {
 
   test("the filter narrows the table and says how many are shown", async ({ page }) => {
     await page.getByLabel("Filter").fill("delta");
-    await expect(page.getByText("1 of 7 shown")).toBeVisible();
+    await expect(page.getByText("1 of 9 shown")).toBeVisible();
     await expect(page.getByRole("link", { name: "Data Scientist" })).toBeVisible();
     await page.getByLabel("Filter").fill("no such company");
     await expect(page.getByText("No jobs match this filter.")).toBeVisible();
@@ -33,7 +33,7 @@ test.describe("Jobs list", () => {
   test("needs-review banner and toggle isolate the approximate-match job", async ({ page }) => {
     await expect(page.getByRole("status").filter({ hasText: "1 job needs your review" })).toBeVisible();
     await page.getByLabel("Needs review only").check();
-    await expect(page.getByText("1 of 7 shown")).toBeVisible();
+    await expect(page.getByText("1 of 9 shown")).toBeVisible();
     await expect(page.getByRole("link", { name: "Platform Engineer" })).toBeVisible();
   });
 
