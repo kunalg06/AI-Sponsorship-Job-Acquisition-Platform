@@ -26,8 +26,9 @@ earlier test run). The first run builds the UI into `frontend/.next-e2e` (about 
   in known states, a tiny sponsor register, and generated PDFs for one job. It **refuses to run** unless
   `APP_DATA_DIR` is set and is not the real `data/` folder.
 - Because the model is not running, tests cover everything that does not call it: the jobs list, sorting and
-  filtering, the job page, sponsor override, application tracking and document downloads. Intake, CV upload and
-  document generation are covered by the pytest suite with a fake provider.
+  filtering, the job page, sponsor override, application tracking and document downloads. Intake extraction, CV reading and
+  document generation are covered by the pytest suite with a fake provider; the browser tests cover only the
+  validation that fails before the model is called.
 
 ## Seeded jobs (titles are the stable handle; ids depend on insertion order)
 
@@ -39,14 +40,21 @@ earlier test run). The first run builds the UI into `frontend/.next-e2e` (about 
 | Backend Developer | still being scored (no error) | scoring state |
 | Data Scientist | documents generated (PDF, Word) | download test |
 | Applied Test Role / Discard Test Role | ready for review | apply / discard tests |
+| Followup Test Role | applied 5 days ago, day 3 follow-up due | follow-up test (completes it) |
+| Shipped Role | applied now, with PDF files | Recently applied and download test |
+
+The seed also creates a roadmap (goal and three milestones). No CV is seeded, so the Profile tests see "No CV yet".
 
 Tests that change data use their own job (or restore it, like the override test), so the order of tests does not matter.
+
+`digest-import.spec.ts` adds jobs, so it runs in its own Playwright project (`imports`) that depends on the main one and runs last. Totals asserted elsewhere (`9 of 9 shown`) are for the seeded data only.
 
 ## Structure
 
 ```
 e2e/
-  *.spec.ts                 Given/When/Then tests, one file per area
+  *.spec.ts                 Given/When/Then tests, one file per area (smoke, jobs-list, job-detail, applications,
+                            intake-validation, profile-upload, roadmap-settings, keyboard, digest-import)
   support/fixtures/index.ts `test` with `api` (direct API client) and `openJob(title)`
   support/helpers/api.ts    jobIdByTitle
   support/seed.py           the seeded data above

@@ -28,7 +28,11 @@ export default defineConfig({
     video: "retain-on-failure",
     channel: "chrome", // your installed Chrome: no browser download
   },
-  projects: [{ name: "chrome", use: { ...devices["Desktop Chrome"], channel: "chrome" } }],
+  projects: [
+    // Everything except the digest import, which adds jobs and so runs afterwards in its own project.
+    { name: "chrome", testIgnore: /digest-import\.spec\.ts/, use: { ...devices["Desktop Chrome"], channel: "chrome" } },
+    { name: "imports", testMatch: /digest-import\.spec\.ts/, dependencies: ["chrome"], use: { ...devices["Desktop Chrome"], channel: "chrome" } },
+  ],
   webServer: [
     {
       command: "uv run python frontend/e2e/support/seed.py && uv run uvicorn --factory api.app:create_app --host 127.0.0.1 --port 8100",

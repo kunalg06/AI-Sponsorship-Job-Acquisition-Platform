@@ -34,7 +34,7 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 
 **MCP** - `mcp>=1.28.1`; `src/mcp_server` keeps its four tools (SPEC §7.4): `check_sponsor`, `check_salary_threshold`, `track_application`, `list_applications`.
 
-**Quality gate** - no CI, no linter, no Python type checker. The tests are the only gate: `uv run --extra dev python -m pytest tests` (471 pass). Frontend gate: `npx tsc --noEmit`, `npm run build`, and the Playwright browser suite in `frontend/e2e` (`npm run test:e2e` from `frontend/`, 16 tests, no Ollama needed; see `frontend/e2e/README.md`).
+**Quality gate** - no CI, no linter, no Python type checker. The tests are the only gate: `uv run --extra dev python -m pytest tests` (484 pass). Frontend gate: `npx tsc --noEmit`, `npm run build`, and the Playwright browser suite in `frontend/e2e` (`npm run test:e2e` from `frontend/`, 33 tests, no Ollama needed; see `frontend/e2e/README.md`).
 
 **Run** - `.\start.ps1` (API :8000, UI :3000). Ollama is optional at startup.
 
