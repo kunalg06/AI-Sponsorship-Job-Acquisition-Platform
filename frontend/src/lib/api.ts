@@ -93,6 +93,7 @@ export type JobDetail = {
   sponsor: { status: string | null; reason: string | null; matched_name: string | null; rating: string | null; route: string | null; town_city: string | null; county: string | null; checked_at: string | null };
   salary: { text: string | null };
   sponsor_override: { kind: "confirmed" | "not_applicable"; note: string | null; at: string | null } | null;
+  stage_times: Record<"sponsor" | "salary" | "match", { started_at: string | null; finished_at: string | null }>;
   match: { score: number | null; verdict: string | null; threshold: number; method: string; matched_skills: string[]; missing_skills: string[]; reasoning: string | null; checked_at: string | null };
   imported: { match_score: number | null; sponsor_status: string | null; notes: string | null; row: Record<string, string> | null };
   unresolved: string[];

@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     sponsor_matched_town_city TEXT,
     sponsor_matched_county TEXT,
     sponsor_checked_at TEXT,
+    sponsor_started_at TEXT,
     salary_status TEXT,
     salary_reason TEXT,
     salary_offered INTEGER,
@@ -43,12 +44,14 @@ CREATE TABLE IF NOT EXISTS jobs (
     salary_soc_code TEXT,
     salary_soc_job_type TEXT,
     salary_checked_at TEXT,
+    salary_started_at TEXT,
     match_score INTEGER,
     match_verdict TEXT,
     match_matched_skills TEXT,
     match_missing_skills TEXT,
     match_reasoning TEXT,
     match_checked_at TEXT,
+    match_started_at TEXT,
     tailor_hash TEXT,
     tailor_evidence_notes TEXT,
     tailor_portfolio_gaps TEXT,
@@ -184,6 +187,7 @@ _PIPELINE_FIELDS = frozenset(
         "fingerprint", "workflow_stage", "stage_error", "imported_match_score",
         "imported_sponsor_status", "imported_notes", "imported_row",
         "sponsor_override", "sponsor_override_note", "sponsor_override_at",
+        "sponsor_started_at", "salary_started_at", "match_started_at",
     }
 )
 

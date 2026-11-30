@@ -2,30 +2,32 @@
 stepsCompleted: ['step-01-load-context', 'step-02-discover-tests', 'step-03-map-criteria', 'step-04-analyze-gaps', 'step-05-gate-decision']
 lastStep: 'step-05-gate-decision'
 lastSaved: '2026-11-30'
-re-evaluated: 'after the P0 fixes, the FR-04/FR-05 spec revisions, and the FR-01/FR-07 tests (same day)'
+re-evaluated: 'after the P0 fixes, the FR-04/FR-05 spec revisions, the FR-01/FR-07 tests, and NFR-02 stage start times (same day)'
 coverageBasis: 'acceptance_criteria'
 oracleConfidence: 'high'
 oracleResolutionMode: 'formal_requirements'
 oracleSources: ['SPEC.md §5 (FR-01..FR-11)', 'SPEC.md §6 (NFR-01..NFR-05)', 'SPEC.md §13 (approval boundaries)', 'SPEC.md §14 (acceptance criteria)', 'SPEC.md §12 (fixture list)']
 externalPointerStatus: 'not_used'
-gateDecision: 'FAIL'
+gateDecision: 'PASS'
 ---
 
 # Traceability Matrix & Gate Decision: AI Sponsorship Job Acquisition Platform
 
 **Date:** 2026-11-30 · **Reviewer:** Murat (Test Architect) · **Oracle:** `SPEC.md` (formal requirements, high confidence)
 
-## Gate decision: FAIL (re-evaluated twice; one P1 item and the overall threshold remain)
+## Gate decision: PASS (re-evaluated three times; first run was FAIL)
 
 > **Update, same day.** First run: P0 25%, P1 56%, overall 41%. Then: SPEC FR-04 and FR-05 were revised to match what shipped (your decision), and 3 test files were added or extended (`tests/test_boundaries.py`, 8 tests; one FR-04 timestamp test). All four of those items are now FULL, so **P0 is 100%**. **Second update:** FR-01 (register download and import record, 5 tests, plus a small `register_imports` table) and FR-07 (a browser test of upload CV, generate, download and reuse, through a stand-in model server) are now FULL too. NFR-02 stays PARTIAL because I found a real gap: stages record when they *finish* and fail, not when they *start*. P1 is now 89%, overall 76%. The tables below show the current state.
+
+> **Third update:** NFR-02 is FULL. Each stage now records when it *started* (new columns `sponsor_started_at`, `salary_started_at`, `match_started_at`, shown as `stage_times` in the job detail), as well as when it finished (`*_checked_at`) and when it failed (`stage_error.at`). Four tests assert the order, the failed-retry case, stages that did not run, and that an older database gains the columns. P1 is now 100% and overall 82%, so the gate is **PASS**.
 
 | Criterion | Required | Actual | Status |
 | --- | --- | --- | --- |
 | P0 coverage | 100% | **100%** (4 of 4 FULL) | ✅ MET |
-| P1 coverage | ≥90% target, ≥80% minimum | **89%** (8 of 9 FULL) | ⚠️ above the 80% minimum, just under the 90% target |
-| Overall coverage | ≥80% | **76%** (13 of 17 FULL) | ❌ NOT MET |
+| P1 coverage | ≥90% target, ≥80% minimum | **100%** (9 of 9 FULL) | ✅ MET |
+| Overall coverage | ≥80% | **82%** (14 of 17 FULL) | ✅ MET |
 
-**Read this before the verdict:** the rule counts only FULL coverage, and I applied it strictly. **No requirement is untested** (0 NONE; all 17 have tests). The remaining FAIL comes from 3 PARTIAL and 1 INTEGRATION-ONLY items (NFR-02 at P1; FR-08, FR-10, NFR-05 at P2). I have not waived anything.
+**Read this before the verdict:** the rule counts only FULL coverage, and I applied it strictly. **No requirement is untested** (0 NONE; all 17 have tests). Three P2 items are still not FULL (FR-08 integration-only; FR-10 and NFR-05 partial); they do not block the gate, and are listed under "Remaining gaps". No waiver was used. The oracle is a formal spec (high confidence), so the PASS is unconditional.
 
 ## Method
 
@@ -51,7 +53,7 @@ gateDecision: 'FAIL'
 | FR-10 | Goal and preparation roadmap | P2 | **PARTIAL** | `test_roadmap_db.py` (6), `test_roadmap_planner.py` (8: evaluate new goal), `test_api.py` (roadmap), `test_documents_workflow.py` (milestone status) (unit/API); `roadmap-settings.spec.ts` (view, change status, survives reload) (E2E) | "Evaluate proposed new goals" is unit-tested but **reachable only from the CLI** (`roadmap/cli.py:121`); no API route or UI. Editing the roadmap (not just marking progress) is not tested. |
 | FR-11 | Job digest import | P1 | **FULL** | `test_job_workflow.py` (preserves source values, separate scores, reports duplicates/blank rows/missing columns, wrong type and empty file, fractional XLSX values), `test_acceptance.py` (malformed imports, partial import), `test_digest_sponsor.py` (9) (unit/API); `digest-import.spec.ts` (3) (E2E) | None. |
 | NFR-01 | Local operation | P1 | **FULL** | `test_acceptance.py` (missing Ollama reported clearly, nothing stored), `test_llm_provider.py` (unavailable, model not found, status endpoint), `test_api.py` (CORS local only), `test_acceptance.py::api_only_accepts_local_origins` (API); `roadmap-settings.spec.ts` (local model card) (E2E) | `start.ps1` itself (AC1) is verified by hand only. |
-| NFR-02 | Reliability | P1 | **PARTIAL** | `test_job_workflow.py` (all stages run and record evidence, failure recorded with stage and retryability), `test_acceptance.py` (locked DB gives retryable 503), `test_ingest.py` / `test_jobs_db.py` (busy timeout, concurrent writer), `test_profile_override_recent.py` (rerun does not overwrite decisions), `test_backup_restore.py` (5), `test_atomic_fs.py` (3) (unit/API) | ~~`POST /api/jobs/{id}/rerun` (`api/app.py:196`) has **no HTTP test**.~~ **Closed:** 4 new tests in `test_api.py` (404 for an unknown job; recompute after the register changes with no duplicate job; the user's override survives; a retryable match failure is recorded as data, other stages survive, and a later rerun recovers). **Still open:** the SPEC says each stage records "status, start/end time". The code records when a stage *finishes* (`sponsor_checked_at`, `salary_checked_at`, `match_checked_at`) and the time of an error, but **never a start time**, and the finish times are not asserted. This is a product gap, not a test gap. **Your call:** record start times, or revise NFR-02 to "completion time" (as was done for FR-04 and FR-05). |
+| NFR-02 | Reliability | P1 | **FULL** | `test_job_workflow.py` (all stages run and record evidence, failure recorded with stage and retryability), `test_acceptance.py` (locked DB gives retryable 503), `test_ingest.py` / `test_jobs_db.py` (busy timeout, concurrent writer), `test_profile_override_recent.py` (rerun does not overwrite decisions), `test_backup_restore.py` (5), `test_atomic_fs.py` (3) (unit/API) | ~~`POST /api/jobs/{id}/rerun` (`api/app.py:196`) has **no HTTP test**.~~ **Closed:** 4 new tests in `test_api.py` (404 for an unknown job; recompute after the register changes with no duplicate job; the user's override survives; a retryable match failure is recorded as data, other stages survive, and a later rerun recovers). **Closed:** stage start times were added (see the Third update above) and are asserted by `test_every_stage_records_a_start_and_a_finish_time_in_order`, `test_a_failed_retry_records_a_start_and_an_error_time_and_does_not_fake_a_finish`, `test_a_stage_that_did_not_run_has_no_times` and `test_a_jobs_database_from_before_stage_start_times_gains_the_columns` (`test_job_workflow.py`), plus the HTTP check in `test_api.py`. |
 | NFR-03 | Privacy and security | **P0** | **FULL** | `test_api.py` (secret reported as boolean only, CORS), `test_profile_override_recent.py` (upload validation, filename cannot escape the folder), `test_documents_workflow.py` (download refuses paths outside output dir), `test_backup_restore.py` (5); `profile-upload.spec.ts` (3: too little text, PDF refused, non-UTF-8) (E2E) | ~~(a) "Do not log full resumes": **no test.** `grep` finds no `logging` in `src/`, so it holds today by absence, with nothing to stop a regression. (b) "Bind to localhost": only `start.ps1` and the uvicorn host argument; no test asserts it. (c) `.env` never committed: `.gitignore` only, no test.~~ **Closed** in `tests/test_boundaries.py`: no `logging`/`print` in `src/services` or `src/api`; the API host is `127.0.0.1` and `start.ps1` has no `0.0.0.0`; `.env` is git-ignored; `.env.example` has no secret values. |
 | NFR-04 | Performance | P2 | **FULL** | `test_documents_workflow.py` (cache by hash), `test_ingest.py` (indexed lookup, batch limits), `test_job_workflow.py`; `job-detail.spec.ts` (scoring runs in the background with a visible state) (E2E) | None. |
 | NFR-05 | Accessibility and usability | P2 | **PARTIAL** | `keyboard.spec.ts` (4: skip link, Enter sorts, details open from keyboard, `aria-current`), `smoke.spec.ts` (titles), `intake-validation.spec.ts` (input kept after errors), `jobs-list.spec.ts` (sort `aria-sort`, filter, empty state) (E2E) | Not asserted: visible focus styles, status not by colour alone, reduced motion (CSS exists at `globals.css:54`), long names/URLs without clipping, mobile width, measured contrast. |
@@ -93,31 +95,25 @@ Covered: confirmed direct employer, fuzzy match, agency with redacted client, du
 | Duplicate coverage across levels | Deliberate and justified: rules at unit level, the user path once at E2E. |
 | Happy-path-only items | None flagged. |
 
-## Gap analysis (current)
+## Remaining gaps (none blocks the gate)
 
-- Critical (P0, not FULL): **0**.
-- High (P1, not FULL): **1**: NFR-02 (stage start times).
-- Medium (P2, not FULL): **3**: FR-08, FR-10, NFR-05.
-- Untested outright (NONE): **0**.
-
-## How to reach PASS
-
-PASS needs P1 at 90% or more (that is all 9, so NFR-02) and at least 14 of 17 FULL overall (≥80%). With NFR-02 FULL you reach 14 of 17 = 82% and P1 100%. Two ways:
-
-1. **NFR-02, your decision:** either record a start time per stage (small schema change plus a test), or revise the SPEC to "completion time" (as with FR-04 and FR-05) and assert `*_checked_at` and the error time in a test.
-2. If you decide not to change NFR-02, the rule would give **CONCERNS** (not PASS) once overall reaches 80% with P1 at 89%; to get overall to 80% you would then need one P2 item, and the cheapest is FR-08 (an outreach-draft browser test, which the new stand-in model server now makes small).
+- Critical (P0, not FULL): **0**. High (P1, not FULL): **0**. Untested outright (NONE): **0**.
+- **FR-08 Outreach drafts (P2, INTEGRATION-ONLY):** tested through the API and units; no browser test. The stand-in model server now makes one small.
+- **FR-10 Roadmap (P2, PARTIAL):** "evaluate a proposed new goal" is unit-tested but reachable only from the CLI (`roadmap/cli.py`); editing the roadmap itself is not tested.
+- **NFR-05 Accessibility (P2, PARTIAL):** visible focus, status-not-by-colour, reduced motion (the CSS exists), long names/URLs, mobile width and measured contrast are not asserted.
+- Real-model output quality (grounding, "do not invent") is not tested, by design.
 
 ## Recommendations
 
-1. Decide NFR-02 (above), then re-run `bmad-testarch-trace`.
-2. Run `bmad-testarch-ci` so the boundary tests and the 34 browser tests run on every push.
+1. Merge, then run `bmad-testarch-ci` so the 506 pytest and 34 browser tests, and the boundary tests, run on every push. That is the main thing still missing.
+2. Optional, in order of value: the NFR-05 checks (focus, reduced motion, long text), the FR-08 browser test, then decide whether FR-10's goal evaluation belongs in the app or stays a CLI.
 3. If `tests/test_boundaries.py` ever fails, treat it as a prompt to decide, not to edit the test.
 
 ## Gate
 
 ```
-Decision: FAIL
-Reason:   overall coverage 76% (min 80%). P0 100%; P1 89% (min 80%, target 90%).
-Waiver:   none applied. A waiver is yours to grant, not mine.
-Re-run:   after the NFR-02 decision above
+Decision: PASS
+Reason:   P0 100% (required 100%); P1 100% (target 90%); overall 82% (min 80%). High-confidence formal oracle.
+Waiver:   none used.
+Re-run:   after any SPEC change, or when FR-08/FR-10/NFR-05 are addressed.
 ```

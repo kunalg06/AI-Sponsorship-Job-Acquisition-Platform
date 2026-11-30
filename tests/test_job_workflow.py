@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.app import create_app
+from jobs.db import insert_job
 from jobs.extract import JobExtraction
 from jobs.match_score import MatchScore
 from llm_provider import LLMUnavailable
@@ -197,6 +198,78 @@ def test_match_failure_is_recorded_with_stage_and_retryability_and_other_stages_
     assert detail["sponsor"]["status"] == "confirmed"
     retried = svc.run_pipeline(settings, job_id, provider=FakeProvider(score=70))
     assert retried["stage_error"] is None and retried["match"]["score"] == 70
+
+
+def _t(value):
+    """Parse a stored stage time; fails the test if it is not a timezone-aware UTC timestamp."""
+    from datetime import datetime, timedelta
+
+    parsed = datetime.fromisoformat(value)
+    assert parsed.tzinfo is not None and parsed.utcoffset() == timedelta(0)
+    return parsed
+
+
+def test_every_stage_records_a_start_and_a_finish_time_in_order(settings):
+    """SPEC NFR-02: each stage records status, start/end time and errors."""
+    from datetime import datetime, timedelta, timezone
+
+    _add_profile(settings)
+    before = datetime.now(timezone.utc) - timedelta(seconds=2)
+    job_id = _intake(settings)["job_id"]
+
+    detail = svc.run_pipeline(settings, job_id, provider=FakeProvider(score=70))
+    times = detail["stage_times"]
+    last_end = before
+    for stage in ("sponsor", "salary", "match"):
+        start, end = _t(times[stage]["started_at"]), _t(times[stage]["finished_at"])
+        assert last_end <= start <= end, stage  # each stage starts after the previous one ended, and ends after it started
+        last_end = end
+    assert last_end <= datetime.now(timezone.utc) + timedelta(seconds=2)
+
+
+def test_a_failed_retry_records_a_start_and_an_error_time_and_does_not_fake_a_finish(settings):
+    _add_profile(settings)
+    job_id = _intake(settings)["job_id"]
+    svc.run_pipeline(settings, job_id, provider=FakeProvider(score=70))  # a first, successful run
+    first_finish = svc.job_detail(settings, job_id)["stage_times"]["match"]["finished_at"]
+
+    failed = svc.run_pipeline(settings, job_id, provider=FakeProvider(fail=True))
+    match = failed["stage_times"]["match"]
+    assert _t(match["started_at"]) > _t(first_finish)  # the retry started later...
+    assert match["finished_at"] == first_finish  # ...and did not overwrite the earlier finish: it never finished
+    assert _t(failed["stage_error"]["at"]) >= _t(match["started_at"])  # the failure is timed too
+
+    recovered = svc.run_pipeline(settings, job_id, provider=FakeProvider(score=75))["stage_times"]["match"]
+    assert _t(recovered["finished_at"]) >= _t(recovered["started_at"]) > _t(match["started_at"])
+
+
+def test_a_stage_that_did_not_run_has_no_times(settings):
+    job_id = _intake(settings)["job_id"]  # no profile on file, so the match stage never runs
+    times = svc.run_pipeline(settings, job_id)["stage_times"]
+    assert times["match"] == {"started_at": None, "finished_at": None}
+    assert times["sponsor"]["started_at"] and times["salary"]["finished_at"]
+
+
+def test_a_jobs_database_from_before_stage_start_times_gains_the_columns(tmp_path):
+    from jobs.db import connect
+
+    path = tmp_path / "old.db"
+    conn = connect(path)
+    job_id = insert_job(conn, "old posting " * 5, JobExtraction(job_title="Old Role", company_name="Acme", is_agency_posting=False))
+    with conn:
+        conn.execute("UPDATE jobs SET sponsor_checked_at = '2026-01-01T00:00:00+00:00' WHERE id = ?", (job_id,))
+        for column in ("sponsor_started_at", "salary_started_at", "match_started_at"):
+            conn.execute(f"ALTER TABLE jobs DROP COLUMN {column}")  # what a database from before this change looks like
+    conn.close()
+
+    conn = connect(path)  # opening it adds the missing columns
+    try:
+        columns = {r["name"] for r in conn.execute("PRAGMA table_info(jobs)")}
+        assert {"sponsor_started_at", "salary_started_at", "match_started_at"} <= columns
+        row = conn.execute("SELECT job_title, sponsor_checked_at, sponsor_started_at FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        assert row["job_title"] == "Old Role" and row["sponsor_checked_at"] == "2026-01-01T00:00:00+00:00" and row["sponsor_started_at"] is None
+    finally:
+        conn.close()
 
 
 def test_match_score_is_clamped_to_0_100(settings):
