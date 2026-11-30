@@ -7,6 +7,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { RecentlyApplied } from "@/components/recent-applied";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
+import { PageHeader } from "@/components/ui/page-header";
 
 export default function Applications() {
   const apps = useApi(api.applications);
@@ -25,7 +26,7 @@ export default function Applications() {
 
   return (
     <>
-      <h1 className="mb-6 text-xl font-semibold">Applications</h1>
+      <PageHeader title="Applications" description="What you applied to, with the files you used, and follow-ups that are due." />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         <RecentlyApplied />
         <Card>
@@ -40,7 +41,7 @@ export default function Applications() {
                   <Badge tone="warn">Day {r.milestone} follow-up</Badge>{" "}
                   <Link className="text-primary underline" href={`/jobs/${r.job_id}`}>{r.job_title}</Link> at {r.company_name ?? "unknown employer"}
                 </span>
-                <Button onClick={() => done(r.job_id, r.milestone)}>Mark follow-up done</Button>
+                <Button size="sm" variant="primary" onClick={() => done(r.job_id, r.milestone)}>Mark follow-up done</Button>
               </li>
             ))}
           </ul>

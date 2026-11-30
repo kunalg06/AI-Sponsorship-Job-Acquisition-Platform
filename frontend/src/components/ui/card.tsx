@@ -5,5 +5,5 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 }
 
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h2 className={cn("mb-3 text-sm font-medium text-muted-foreground", className)} {...props} />;
+  return <h2 className={cn("mb-3 text-sm font-semibold", className)} {...props} />;
 }

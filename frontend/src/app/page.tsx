@@ -1,10 +1,11 @@
 import { HealthCard, LlmCard } from "@/components/status";
 import { RecentlyApplied } from "@/components/recent-applied";
+import { PageHeader } from "@/components/ui/page-header";
 
 export default function Dashboard() {
   return (
     <>
-      <h1 className="mb-6 text-xl font-semibold">Dashboard</h1>
+      <PageHeader title="Dashboard" description="Health of the local app and what you have applied to." />
       <div className="grid gap-4 md:grid-cols-2">
         <HealthCard />
         <LlmCard />
