@@ -74,11 +74,12 @@ export function SystemStrip() {
             <div key={name} className="flex items-center justify-between gap-3">
               <dt>{name}.db</dt>
               <dd className={cn("tabular-nums", d.readable ? "text-muted-foreground" : "text-danger")}>
-                {d.readable ? `${d.rows} rows` : d.exists ? "unreadable" : "missing"}
+                {d.readable ? `${d.rows} ${d.rows === 1 ? "row" : "rows"}` : d.exists ? "unreadable" : "missing"}
               </dd>
             </div>
           ))}
       </dl>
+      {health.data?.status === "degraded" && <p className="mt-3 text-sm text-muted-foreground">Backend is running but a database above is missing or unreadable, so pages that use it may be empty.</p>}
       {llm.data?.hint && <p className="mt-3 text-sm text-muted-foreground">{llm.data.hint}</p>}
     </Card>
   );

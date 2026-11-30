@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 import { api, type JobRow } from "@/lib/api";
+import { SponsorBadge } from "@/components/verdicts";
 import { useApi } from "@/lib/use-api";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +18,7 @@ function StatCell({ stat }: { stat: Stat }) {
   return (
     <Link
       href={stat.href}
-      className="group flex flex-col gap-1 px-5 py-4 hover:bg-muted/60 first:rounded-l-lg last:rounded-r-lg max-md:first:rounded-t-lg max-md:last:rounded-b-lg"
+      className="flex flex-col gap-1 bg-card px-5 py-4 hover:bg-muted"
     >
       <span className="text-[13px] font-medium leading-[18px] text-muted-foreground">{stat.label}</span>
       <span className={cn("flex items-center gap-2 text-3xl font-semibold leading-9 tabular-nums", urgent ? "text-warning" : "text-foreground")}>
@@ -38,7 +39,7 @@ export function DashboardSummary() {
     {
       label: "Need your review",
       value: list ? list.filter(needsReview).length : null,
-      href: "/jobs",
+      href: "/jobs?review=1",
       hint: "Unsettled sponsor result or stage",
       attention: true,
     },
@@ -63,17 +64,34 @@ export function DashboardSummary() {
     },
   ];
 
+  const queue = (list ?? []).filter(needsReview).slice(0, 3);
+  const queueTotal = (list ?? []).filter(needsReview).length;
   const error = jobs.error ?? reminders.error;
   return (
     <section aria-label="Summary">
-      <div className="grid divide-border rounded-lg border border-border bg-card max-md:divide-y md:grid-cols-4 md:divide-x">
+      <div className="grid gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-4">
         {stats.map((s) => (
           <StatCell key={s.label} stat={s} />
         ))}
       </div>
+      {queue.length > 0 && (
+        <div className="mt-3 rounded-lg border border-border bg-card px-5 py-4">
+          <h2 className="mb-2 text-sm font-semibold">Waiting for your decision</h2>
+          <ul className="space-y-1 text-sm">
+            {queue.map((j) => (
+              <li key={j.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Link className="inline-flex min-h-9 items-center font-medium text-primary underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`}>{j.job_title}</Link>
+                <span className="text-muted-foreground">{j.company_name ?? "Employer not identified"}</span>
+                <SponsorBadge status={j.sponsor_status} override={j.sponsor_override} />
+              </li>
+            ))}
+          </ul>
+          {queueTotal > queue.length && <Link className="mt-1 inline-flex min-h-9 items-center text-sm text-primary underline" href="/jobs?review=1">See all {queueTotal}</Link>}
+        </div>
+      )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-danger">
-          Some numbers could not load: {error}
+          Some numbers could not load. Check the System card below; the backend may not be running.
         </p>
       )}
     </section>

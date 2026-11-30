@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Card, CardTitle } from "@/components/ui/card";
 import { ApplicationActions, DocumentsCard, OutreachCard, SponsorOverrideCard } from "@/components/job-actions";
 import { PostingLink, sourceLabel } from "@/components/source";
@@ -64,10 +65,20 @@ export default function JobPage() {
   const j: JobDetail = data;
   const x = j.extracted;
   const waiting = scoring && !gaveUp;
+  // Guidance only, derived from what is already on the page; it never claims eligibility.
+  const nextStep = waiting
+    ? null
+    : j.applied_status === "applied"
+      ? "You marked this as applied. Follow-ups are listed under Applications."
+      : j.applied_status === "discarded"
+        ? "You discarded this job."
+        : j.unresolved.length > 0
+          ? "Next: resolve the review items below, then decide whether this job is worth applying to."
+          : "Next: read the sponsor and match results below, then generate documents if it is worth your time.";
 
   return (
     <>
-      <Link href="/jobs" className="text-sm text-primary underline">Back to jobs</Link>
+      <Link href="/jobs" className="inline-flex min-h-9 items-center text-sm text-primary underline pointer-coarse:min-h-11">Back to jobs</Link>
       <header className="mb-5 mt-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -82,6 +93,7 @@ export default function JobPage() {
           <li>{j.match.score === null ? <Badge>{waiting ? "Scoring..." : "Not scored"}</Badge> : <Badge tone={j.match.score >= j.match.threshold ? "ok" : "warn"}>{j.match.score}% match</Badge>}</li>
           <li><Badge>{j.salary.text ? j.salary.text : "Salary not stated"}</Badge></li>
         </ul>
+        {nextStep && <p className="mt-3 text-sm font-medium">{nextStep}</p>}
       </header>
       {rerunError && <p role="alert" className="mb-3 text-sm text-danger">{rerunError}</p>}
 
@@ -103,10 +115,40 @@ export default function JobPage() {
         </Callout>
       )}
 
-      <div className="grid items-start gap-4 md:grid-cols-2">
+      <div className="grid gap-4">
+        <SponsorOverrideCard jobId={j.id} current={j.sponsor_override} registerStatus={j.sponsor.status} onChange={reload} />
+
+        <div className="grid items-start gap-4 md:grid-cols-2">
+          <Card>
+            <CardTitle>Sponsor register</CardTitle>
+            <SponsorBadge status={j.sponsor.status} override={j.sponsor_override?.kind} />
+            {j.sponsor_override && <p className="mt-1 text-xs text-muted-foreground">Register check said: {j.sponsor.status ?? "not checked"}.{j.sponsor_override.note ? ` Your note: ${j.sponsor_override.note}` : ""}</p>}
+            <p className="mt-2 text-sm">{j.sponsor.reason}</p>
+            {j.sponsor.matched_name && (
+              <dl className="mt-2">
+                <Row k="Matched register entry" v={j.sponsor.matched_name} />
+                <Row k="Register location" v={[j.sponsor.town_city, j.sponsor.county].filter(Boolean).join(", ")} />
+                <Row k="Rating / route" v={`${j.sponsor.rating ?? "-"} / ${j.sponsor.route ?? "-"}`} />
+              </dl>
+            )}
+            {j.imported.sponsor_status && <p className="mt-2 text-xs text-muted-foreground">Imported sheet said "{j.imported.sponsor_status}" (an external assertion, not used as the result).</p>}
+          </Card>
+
+          <Card>
+            <CardTitle>Match against your profile</CardTitle>
+            {j.match.score === null ? <Badge>{waiting ? "Scoring..." : "Not scored"}</Badge> : <Badge tone={j.match.score >= j.match.threshold ? "ok" : "warn"}>{j.match.score}% (advisory line {j.match.threshold}%)</Badge>}
+            {j.match.reasoning && <p className="mt-2 text-sm">{j.match.reasoning}</p>}
+            {j.match.matched_skills.length > 0 && <p className="mt-2 text-sm"><strong>Matched:</strong> {j.match.matched_skills.join(", ")}</p>}
+            {j.match.missing_skills.length > 0 && <p className="mt-1 text-sm"><strong>Missing or weak:</strong> {j.match.missing_skills.join(", ")}</p>}
+            {j.imported.match_score !== null && <p className="mt-2 text-xs text-muted-foreground">Imported sheet score: {j.imported.match_score}% (kept separate).</p>}
+            <p className="mt-2 text-xs text-muted-foreground">Method: {j.match.method}</p>
+          </Card>
+        </div>
+
         <Card>
           <CardTitle>Extracted from the posting</CardTitle>
           <dl>
+            <Row k="Salary (as written in the posting)" v={j.salary.text ?? "Not stated"} />
             <Row k="Employer" v={x.company_name} />
             <Row k="Employer used for sponsor check" v={x.employer_name_for_sponsor_check ?? "Not identified"} />
             <Row k="Agency posting" v={x.is_agency_posting ? `Yes (${x.agency_name ?? "unnamed"})` : "No"} />
@@ -117,58 +159,24 @@ export default function JobPage() {
             <Row k="Source" v={sourceLabel(j.source)} />
             <Row k="Original posting" v={<PostingLink url={j.apply_url} />} />
           </dl>
+          <p className="mt-2 text-xs text-muted-foreground">Salary is copied from the posting as written and left blank when the posting gives none.</p>
         </Card>
 
-        <Card>
-          <CardTitle>Sponsor register</CardTitle>
-          <SponsorBadge status={j.sponsor.status} override={j.sponsor_override?.kind} />
-          {j.sponsor_override && <p className="mt-1 text-xs text-muted-foreground">Register check said: {j.sponsor.status ?? "not checked"}.{j.sponsor_override.note ? ` Your note: ${j.sponsor_override.note}` : ""}</p>}
-          <p className="mt-2 text-sm">{j.sponsor.reason}</p>
-          {j.sponsor.matched_name && (
-            <dl className="mt-2">
-              <Row k="Matched register entry" v={j.sponsor.matched_name} />
-              <Row k="Register location" v={[j.sponsor.town_city, j.sponsor.county].filter(Boolean).join(", ")} />
-              <Row k="Rating / route" v={`${j.sponsor.rating ?? "-"} / ${j.sponsor.route ?? "-"}`} />
-            </dl>
-          )}
-          {j.imported.sponsor_status && <p className="mt-2 text-xs text-muted-foreground">Imported sheet said "{j.imported.sponsor_status}" (an external assertion, not used as the result).</p>}
-        </Card>
-
-        <Card>
-          <CardTitle>Salary</CardTitle>
-          <p className="text-sm">{j.salary.text ?? ""}</p>
-          <p className="mt-2 text-xs text-muted-foreground">Copied from the posting as written. Left blank when the posting gives none.</p>
-        </Card>
-
-        <Card>
-          <CardTitle>Match against your profile</CardTitle>
-          {j.match.score === null ? <Badge>{waiting ? "Scoring..." : "Not scored"}</Badge> : <Badge tone={j.match.score >= j.match.threshold ? "ok" : "warn"}>{j.match.score}% (advisory line {j.match.threshold}%)</Badge>}
-          {j.match.reasoning && <p className="mt-2 text-sm">{j.match.reasoning}</p>}
-          {j.match.matched_skills.length > 0 && <p className="mt-2 text-sm"><strong>Matched:</strong> {j.match.matched_skills.join(", ")}</p>}
-          {j.match.missing_skills.length > 0 && <p className="mt-1 text-sm"><strong>Missing or weak:</strong> {j.match.missing_skills.join(", ")}</p>}
-          {j.imported.match_score !== null && <p className="mt-2 text-xs text-muted-foreground">Imported sheet score: {j.imported.match_score}% (kept separate).</p>}
-          <p className="mt-2 text-xs text-muted-foreground">Method: {j.match.method}</p>
-        </Card>
-      </div>
-
-      <div className="mt-4 grid gap-4">
-        <SponsorOverrideCard jobId={j.id} current={j.sponsor_override} registerStatus={j.sponsor.status} onChange={reload} />
-        <ApplicationActions jobId={j.id} status={j.applied_status} onChange={reload} />
         <DocumentsCard jobId={j.id} onChange={reload} />
-        <OutreachCard jobId={j.id} />
+        <ApplicationActions jobId={j.id} status={j.applied_status} onChange={reload} />
+
+        <Disclosure title="Outreach drafts" summary="never sent automatically">
+          <OutreachCard jobId={j.id} bare />
+        </Disclosure>
+        {j.imported.row && (
+          <Disclosure title="Imported source row" summary="preserved as received">
+            <dl>{Object.entries(j.imported.row).map(([k, v]) => <Row key={k} k={k} v={v || "-"} />)}</dl>
+          </Disclosure>
+        )}
+        <Disclosure title="Original posting text">
+          <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-muted-foreground">{j.raw_text}</pre>
+        </Disclosure>
       </div>
-
-      {j.imported.row && (
-        <Card className="mt-4">
-          <CardTitle>Imported source row (preserved as received)</CardTitle>
-          <dl>{Object.entries(j.imported.row).map(([k, v]) => <Row key={k} k={k} v={v || "-"} />)}</dl>
-        </Card>
-      )}
-
-      <Card className="mt-4">
-        <CardTitle>Original posting text</CardTitle>
-        <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-muted-foreground">{j.raw_text}</pre>
-      </Card>
       <p className="mt-4 text-xs text-muted-foreground">{j.disclaimer}</p>
     </>
   );

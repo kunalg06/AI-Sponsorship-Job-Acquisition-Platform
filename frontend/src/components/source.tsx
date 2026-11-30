@@ -20,7 +20,7 @@ export function PostingLink({ url, label = "Open original posting" }: { url: str
   const href = safeHttpUrl(url);
   if (!href) return <span className="text-xs text-muted-foreground">No link saved</span>;
   return (
-    <a className="inline-flex items-center gap-1 text-primary underline" href={href} target="_blank" rel="noopener noreferrer" title={href}>
+    <a className="inline-flex min-h-9 items-center gap-1 text-primary underline pointer-coarse:min-h-11" href={href} target="_blank" rel="noopener noreferrer" title={href}>
       {label} <ExternalLink aria-hidden className="size-3" />
     </a>
   );

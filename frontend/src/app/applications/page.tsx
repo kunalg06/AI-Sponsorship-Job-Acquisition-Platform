@@ -39,7 +39,7 @@ export default function Applications() {
               <li key={r.job_id} className="flex items-center justify-between gap-3 text-sm">
                 <span>
                   <Badge tone="warn">Day {r.milestone} follow-up</Badge>{" "}
-                  <Link className="text-primary underline" href={`/jobs/${r.job_id}`}>{r.job_title}</Link> at {r.company_name ?? "unknown employer"}
+                  <Link className="inline-flex min-h-9 items-center text-primary underline pointer-coarse:min-h-11" href={`/jobs/${r.job_id}`}>{r.job_title}</Link> at {r.company_name ?? "unknown employer"}
                 </span>
                 <Button size="sm" variant="primary" onClick={() => done(r.job_id, r.milestone)}>Mark follow-up done</Button>
               </li>
@@ -52,7 +52,7 @@ export default function Applications() {
           <ul className="space-y-1.5 text-sm">
             {apps.data?.map((a) => (
               <li key={a.id}>
-                <Link className="text-primary underline" href={`/jobs/${a.id}`}>{a.job_title}</Link> at {a.company_name ?? "unknown employer"} - applied {new Date(a.applied_at).toLocaleDateString("en-GB")}
+                <Link className="inline-flex min-h-9 items-center text-primary underline pointer-coarse:min-h-11" href={`/jobs/${a.id}`}>{a.job_title}</Link> at {a.company_name ?? "unknown employer"} - applied {new Date(a.applied_at).toLocaleDateString("en-GB")}
                 {a.due_milestone ? <> <Badge tone="warn">follow-up due</Badge></> : null}
               </li>
             ))}

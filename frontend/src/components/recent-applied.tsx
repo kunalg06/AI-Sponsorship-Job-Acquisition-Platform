@@ -39,7 +39,7 @@ export function RecentlyApplied({ compact = false }: { compact?: boolean }) {
         {data?.map((a) => (
           <li key={a.id} className="border-t border-border pt-3 first:border-t-0 first:pt-0">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <Link className="font-medium text-primary underline" href={`/jobs/${a.id}`}>{a.job_title}</Link>
+              <Link className="inline-flex min-h-9 items-center font-medium text-primary underline pointer-coarse:min-h-11" href={`/jobs/${a.id}`}>{a.job_title}</Link>
               <span>at {a.company_name ?? "employer not identified"}</span>
               <span className="text-muted-foreground">applied {new Date(a.applied_at).toLocaleDateString("en-GB")}</span>
               <SponsorBadge status={a.sponsor_status} override={a.sponsor_override} />
@@ -57,7 +57,7 @@ export function RecentlyApplied({ compact = false }: { compact?: boolean }) {
                   .map((d) =>
                     d.exists ? (
                       <li key={d.id}>
-                        <a className="text-primary underline" href={`/api/documents/${d.id}/download`}>{KIND[d.kind] ?? d.kind}</a>
+                        <a className="inline-flex min-h-9 items-center text-primary underline pointer-coarse:min-h-11" href={`/api/documents/${d.id}/download`}>{KIND[d.kind] ?? d.kind}</a>
                       </li>
                     ) : (
                       <li key={d.id} className="text-muted-foreground">{KIND[d.kind] ?? d.kind} (file missing)</li>

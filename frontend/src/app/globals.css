@@ -47,6 +47,12 @@ body {
 }
 
 table { font-variant-numeric: tabular-nums; }
+
+/* Reading measure: no paragraph runs past ~72 characters, whatever its container. */
+p { max-inline-size: 72ch; }
+
+/* Placeholders use the secondary-text token so they meet 4.5:1 on the page and card backgrounds. */
+::placeholder { color: var(--muted-foreground); opacity: 1; }
 ::selection { background: color-mix(in srgb, var(--primary) 35%, transparent); }
 
 /* Colour and opacity only, short; none for people who ask for reduced motion. */

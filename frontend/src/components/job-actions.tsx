@@ -78,7 +78,7 @@ export function DocumentsCard({ jobId, onChange }: { jobId: number; onChange: ()
   );
 }
 
-export function OutreachCard({ jobId }: { jobId: number }) {
+export function OutreachCard({ jobId, bare = false }: { jobId: number; bare?: boolean }) {
   const list = useApi(useCallback(() => api.outreach(jobId), [jobId]));
   const [channel, setChannel] = useState("linkedin_note");
   const [name, setName] = useState("");
@@ -100,30 +100,21 @@ export function OutreachCard({ jobId }: { jobId: number }) {
     }
   }
 
+  const Wrap = bare ? "div" : Card;
   return (
-    <Card>
-      <CardTitle>Outreach drafts (never sent automatically)</CardTitle>
+    <Wrap>
+      {!bare && <CardTitle>Outreach drafts (never sent automatically)</CardTitle>}
       <p className="mb-3 text-xs text-muted-foreground">Enter the contact yourself. Nothing is looked up, scraped or sent; copy a draft and send it yourself.</p>
       <div className="grid gap-3 md:grid-cols-2">
-        <div>
-          <label htmlFor="o-name" className="mb-1 block text-xs text-muted-foreground">Contact name</label>
-          <input id="o-name" className={field} value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div>
-          <label htmlFor="o-title" className="mb-1 block text-xs text-muted-foreground">Contact title (optional)</label>
-          <input id="o-title" className={field} value={title} onChange={(e) => setTitle(e.target.value)} />
-        </div>
-        <div>
-          <label htmlFor="o-channel" className="mb-1 block text-xs text-muted-foreground">Channel</label>
+        <Field id="o-name" label="Contact name"><input id="o-name" className={field} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field id="o-title" label="Contact title (optional)"><input id="o-title" className={field} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <Field id="o-channel" label="Channel">
           <select id="o-channel" className={field} value={channel} onChange={(e) => setChannel(e.target.value)}>
             <option value="linkedin_note">LinkedIn connection note (300 characters max)</option>
             <option value="email">Email</option>
           </select>
-        </div>
-        <div>
-          <label htmlFor="o-purpose" className="mb-1 block text-xs text-muted-foreground">Purpose (optional)</label>
-          <input id="o-purpose" className={field} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
-        </div>
+        </Field>
+        <Field id="o-purpose" label="Purpose (optional)"><input id="o-purpose" className={field} value={purpose} onChange={(e) => setPurpose(e.target.value)} /></Field>
       </div>
       <div className="mt-3"><Button variant="primary" onClick={draft} disabled={busy || !name.trim()}>{busy ? "Drafting..." : "Draft message"}</Button></div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
@@ -135,18 +126,23 @@ export function OutreachCard({ jobId }: { jobId: number }) {
           </li>
         ))}
       </ul>
-    </Card>
+    </Wrap>
   );
 }
 
 export function ApplicationActions({ jobId, status, onChange }: { jobId: number; status: string | null; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   async function act(action: "applied" | "discarded") {
     setBusy(true);
     setError(null);
+    setDone(null);
     try {
       await api.setApplication(jobId, action);
+      setConfirmDiscard(false);
+      setDone(action === "applied" ? "Recorded as applied. Day 3, 7 and 14 follow-up reminders have started." : "Marked as discarded. It stays in your records.");
       onChange();
     } catch (e) {
       setError(errText(e));
@@ -158,11 +154,20 @@ export function ApplicationActions({ jobId, status, onChange }: { jobId: number;
     <Card>
       <CardTitle>Application</CardTitle>
       <p className="mb-3 text-sm">Status: <Badge tone={status === "applied" ? "ok" : "neutral"}>{status ?? "not applied"}</Badge></p>
-      <p className="mb-3 text-xs text-muted-foreground">Marking applied only records it here and starts day 3, 7 and 14 follow-up reminders. Nothing is submitted for you.</p>
-      <div className="flex gap-3">
-        <Button variant="primary" onClick={() => act("applied")} disabled={busy || status === "applied"}>I applied</Button>
-        <Button variant="danger" onClick={() => act("discarded")} disabled={busy || status === "discarded"}>Discard</Button>
-      </div>
+      <p className="mb-3 text-xs text-muted-foreground">Marking applied only records it here and starts day 3, 7 and 14 follow-up reminders. Nothing is submitted for you. There is no undo yet, so mark it only once you have applied yourself.</p>
+      {confirmDiscard ? (
+        <div role="group" aria-label="Confirm discard" className="flex flex-wrap items-center gap-3">
+          <span className="text-sm">Discard this job? It is marked discarded and cannot be un-discarded from here.</span>
+          <Button variant="danger" onClick={() => act("discarded")} disabled={busy}>Yes, discard</Button>
+          <Button variant="ghost" onClick={() => setConfirmDiscard(false)} disabled={busy}>Keep it</Button>
+        </div>
+      ) : (
+        <div className="flex gap-3">
+          <Button variant="primary" onClick={() => act("applied")} disabled={busy || status === "applied"}>I applied</Button>
+          <Button variant="danger" onClick={() => setConfirmDiscard(true)} disabled={busy || status === "discarded"}>Discard</Button>
+        </div>
+      )}
+      {done && <p role="status" className="mt-3 text-sm text-success">{done}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
     </Card>
   );
@@ -207,8 +212,9 @@ export function SponsorOverrideCard({
         The register could not confirm this employer. If you have checked it yourself, or the role is outside the UK, record that here.
         This only changes how the job is labelled; it never stops you generating documents or applying.
       </p>
-      <label className="mb-1 block text-xs text-muted-foreground" htmlFor="override-note">Note (optional, e.g. "confirmed by HR email" or "role is in Germany")</label>
-      <input id="override-note" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+      <Field id="override-note" label={'Note (optional, e.g. "confirmed by HR email" or "role is in Germany")'}>
+        <input id="override-note" className={inputClass} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+      </Field>
       <div className="mt-3 flex flex-wrap gap-3">
         <Button onClick={() => apply("confirmed")} disabled={busy}>I confirmed this employer sponsors</Button>
         <Button onClick={() => apply("not_applicable")} disabled={busy}>UK register not applicable (other country / no sponsorship needed)</Button>

@@ -19,6 +19,7 @@ test.describe("Application tracking", () => {
   test("Discard marks the job discarded", async ({ page, openJob }) => {
     await openJob(J.discard.title);
     await page.getByRole("button", { name: "Discard" }).click();
+    await page.getByRole("button", { name: "Yes, discard" }).click();
     await expect(page.getByText("Status:").locator("..").getByText("discarded", { exact: true })).toBeVisible();
   });
 

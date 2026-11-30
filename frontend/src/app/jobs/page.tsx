@@ -1,21 +1,24 @@
 "use client";
 import Link from "next/link";
-import { Fragment, useCallback, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { PostingLink, sourceLabel } from "@/components/source";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Callout } from "@/components/ui/callout";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Field, inputClass } from "@/components/ui/field";
 import { SortHeader, type SortDir } from "@/components/sort-header";
-import { SponsorBadge, StageBadge } from "@/components/verdicts";
+import { SPONSOR_LEGEND, SponsorBadge, StageBadge } from "@/components/verdicts";
 import { api, ApiError, type DuplicateRef, type Extraction, type ImportReport, type JobRow } from "@/lib/api";
 import { PageHeader } from "@/components/ui/page-header";
 import { useApi } from "@/lib/use-api";
 
 type SortKey = "role" | "sponsor" | "match" | "stage" | "added";
 const SPONSOR_RANK: Record<string, number> = { confirmed: 0, user_confirmed: 0, fuzzy_match: 1, cannot_verify: 2, skipped: 3, not_found: 4 };
+// Mirrors the backend's MATCH_THRESHOLD; the job page shows the value the backend reports.
+const MATCH_ADVISORY_LINE = 70;
 const needsReview = (j: JobRow) => j.workflow_stage === "REVIEW_REQUIRED" || (j.sponsor_status !== null && ["fuzzy_match", "cannot_verify"].includes(j.sponsor_status) && !j.sponsor_override);
 
 export default function Jobs() {
@@ -30,6 +33,11 @@ export default function Jobs() {
   const [query, setQuery] = useState("");
   const [reviewOnly, setReviewOnly] = useState(false);
   const [open, setOpen] = useState<Set<number>>(new Set());
+
+  // The dashboard links here with ?review=1 so "Need your review" lands on exactly those jobs.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("review") === "1") setReviewOnly(true);
+  }, []);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -48,6 +56,7 @@ export default function Jobs() {
     const dir = sort.dir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * dir);
   }, [list.data, sort, query, reviewOnly]);
+  const hasJobs = (list.data?.length ?? 0) > 0;
   const reviewCount = (list.data ?? []).filter(needsReview).length;
   const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "match" || key === "added" ? "desc" : "asc" }));
   const toggleOpen = (id: number) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -92,11 +101,107 @@ export default function Jobs() {
     }
   }
 
-  return (
-    <>
-      <PageHeader title="Jobs" description="Paste a posting or import a digest. Each job gets a sponsor check, the salary as stated, and a match score." />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-        <Card>
+  const listBlock = (
+    <Fragment key="list">
+        <section aria-labelledby="all-jobs">
+          <h2 id="all-jobs" className="mb-2 text-sm font-semibold">All jobs</h2>
+          <p className="mb-3 text-xs text-muted-foreground">Jobs here come only from postings you paste and digest files you import. Nothing is scraped or fetched from job boards; the link is the one you saved with the posting.</p>
+          {reviewCount > 0 && (
+            <Callout tone="warn" title={`${reviewCount} ${reviewCount === 1 ? "job needs" : "jobs need"} your review`} className="mb-3">
+              The sponsor check is approximate or could not be verified, or a check needs your decision. Open the job to resolve it.
+            </Callout>
+          )}
+          {list.error && <p role="alert" className="text-sm text-danger">{list.error}</p>}
+          {list.data && list.data.length === 0 && <p className="text-sm text-muted-foreground">No jobs yet. Paste a posting or import a digest above.</p>}
+          {list.data && list.data.length > 0 && (
+            <>
+              <div className="mb-3 flex flex-wrap items-end gap-4">
+                <Field id="job-filter" label="Filter" className="w-full max-w-xs">
+                  <input id="job-filter" type="search" className={inputClass} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Role, company or location" />
+                </Field>
+                <label className="flex min-h-9 items-center gap-2 text-[13px]">
+                  <input type="checkbox" checked={reviewOnly} onChange={(e) => setReviewOnly(e.target.checked)} className="size-4 accent-[var(--primary)]" />
+                  Needs review only
+                </label>
+                <p className="ml-auto text-xs text-muted-foreground" role="status">{rows.length} of {list.data.length} shown</p>
+              </div>
+              {rows.length === 0 && <p className="text-sm text-muted-foreground">No jobs match this filter.</p>}
+              {rows.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[48rem] text-left text-sm">
+                    <caption className="sr-only">Jobs, sortable by column. Use the Details button on a row for more.</caption>
+                    <thead>
+                      <tr className="border-b border-border">
+                        <th scope="col" className="w-8"><span className="sr-only">Details</span></th>
+                        <SortHeader label="Role" active={sort.key === "role"} dir={sort.dir} onSort={() => toggleSort("role")} />
+                        <SortHeader label="Sponsor" active={sort.key === "sponsor"} dir={sort.dir} onSort={() => toggleSort("sponsor")} />
+                        <SortHeader label="Match" active={sort.key === "match"} dir={sort.dir} onSort={() => toggleSort("match")} />
+                        <SortHeader label="Stage" active={sort.key === "stage"} dir={sort.dir} onSort={() => toggleSort("stage")} />
+                        <SortHeader label="Added" active={sort.key === "added"} dir={sort.dir} onSort={() => toggleSort("added")} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((j) => {
+                        const isOpen = open.has(j.id);
+                        return (
+                          <Fragment key={j.id}>
+                            <tr className="border-t border-border align-top">
+                              <td className="py-2">
+                                <button type="button" onClick={() => toggleOpen(j.id)} aria-expanded={isOpen} aria-controls={`job-detail-${j.id}`} className="grid size-9 place-items-center rounded pointer-coarse:size-11 text-muted-foreground hover:bg-muted hover:text-foreground">
+                                  <ChevronRight size={16} aria-hidden className={isOpen ? "rotate-90" : ""} />
+                                  <span className="sr-only">{isOpen ? "Hide" : "Show"} details for {j.job_title}</span>
+                                </button>
+                              </td>
+                              <td className="py-2 pr-3">
+                                <Link className="font-medium text-primary underline-offset-2 hover:underline" href={`/jobs/${j.id}`}>{j.job_title}</Link>
+                                <div className="text-xs text-muted-foreground">{j.company_name ?? "Employer not identified"}{j.location ? ` - ${j.location}` : ""}</div>
+                              </td>
+                              <td className="py-2 pr-3"><SponsorBadge status={j.sponsor_status} override={j.sponsor_override} /></td>
+                              <td className="py-2 pr-3">
+                                {j.match_score !== null ? <Badge tone={j.match_score >= MATCH_ADVISORY_LINE ? "ok" : "warn"}>{j.match_score}% match</Badge> : <Badge>{j.workflow_stage === "SALARY_CHECKED" ? "Scoring..." : "Not scored"}</Badge>}
+                              </td>
+                              <td className="py-2 pr-3"><StageBadge stage={j.workflow_stage} /></td>
+                              <td className="py-2 text-xs text-muted-foreground">{new Date(j.created_at).toLocaleDateString("en-GB")}</td>
+                            </tr>
+                            {isOpen && (
+                              <tr id={`job-detail-${j.id}`} className="bg-muted/40">
+                                <td />
+                                <td colSpan={5} className="pb-3 pr-3 pt-2">
+                                  <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
+                                    <div className="flex gap-2"><dt className="text-muted-foreground">Salary:</dt><dd>{j.salary_raw ?? "Not stated in the posting"}</dd></div>
+                                    <div className="flex gap-2"><dt className="text-muted-foreground">Source:</dt><dd>{sourceLabel(j.source)}</dd></div>
+                                    <div className="flex gap-2"><dt className="text-muted-foreground">Posting:</dt><dd><PostingLink url={j.apply_url} label="Open posting" /></dd></div>
+                                    {j.imported_match_score !== null && <div className="flex gap-2"><dt className="text-muted-foreground">Imported score:</dt><dd>{j.imported_match_score}% (kept separate)</dd></div>}
+                                  </dl>
+                                  <Link className="mt-1 inline-flex min-h-9 items-center text-xs text-primary underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`}>Open the full job page</Link>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <Disclosure title="What the sponsor labels mean" className="mt-4">
+                <dl className="space-y-2 text-sm">
+                  {SPONSOR_LEGEND.map(([label, meaning]) => (
+                    <div key={label} className="grid gap-x-4 sm:grid-cols-[14rem_1fr]">
+                      <dt className="font-medium">{label}</dt>
+                      <dd className="text-muted-foreground">{meaning}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </Disclosure>
+            </>
+          )}
+        </section>
+    </Fragment>
+  );
+  const intakeBlock = (
+    <Fragment key="intake">
+        <Card id="add-job">
           <CardTitle>Add a job (paste the posting text)</CardTitle>
           <Field id="posting" label="Posting text">
             <textarea id="posting" className={`${inputClass} h-44`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the full job posting here" />
@@ -142,90 +247,19 @@ export default function Jobs() {
           )}
         </Card>
 
-        <Card>
-          <CardTitle>All jobs</CardTitle>
-          <p className="mb-3 text-xs text-muted-foreground">Jobs here come only from postings you paste and digest files you import. Nothing is scraped or fetched from job boards; the link is the one you saved with the posting.</p>
-          {reviewCount > 0 && (
-            <Callout tone="warn" title={`${reviewCount} ${reviewCount === 1 ? "job needs" : "jobs need"} your review`} className="mb-3">
-              The sponsor check is approximate or could not be verified, or a check needs your decision. Open the job to resolve it.
-            </Callout>
-          )}
-          {list.error && <p role="alert" className="text-sm text-danger">{list.error}</p>}
-          {list.data && list.data.length === 0 && <p className="text-sm text-muted-foreground">No jobs yet. Paste a posting or import a digest above.</p>}
-          {list.data && list.data.length > 0 && (
-            <>
-              <div className="mb-3 flex flex-wrap items-end gap-4">
-                <Field id="job-filter" label="Filter" className="w-full max-w-xs">
-                  <input id="job-filter" type="search" className={inputClass} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Role, company or location" />
-                </Field>
-                <label className="flex min-h-9 items-center gap-2 text-[13px]">
-                  <input type="checkbox" checked={reviewOnly} onChange={(e) => setReviewOnly(e.target.checked)} className="size-4 accent-[var(--primary)]" />
-                  Needs review only
-                </label>
-                <p className="ml-auto text-xs text-muted-foreground" role="status">{rows.length} of {list.data.length} shown</p>
-              </div>
-              {rows.length === 0 && <p className="text-sm text-muted-foreground">No jobs match this filter.</p>}
-              {rows.length > 0 && (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[48rem] text-left text-sm">
-                    <caption className="sr-only">Jobs, sortable by column. Use the Details button on a row for more.</caption>
-                    <thead>
-                      <tr className="border-b border-border">
-                        <th scope="col" className="w-8"><span className="sr-only">Details</span></th>
-                        <SortHeader label="Role" active={sort.key === "role"} dir={sort.dir} onSort={() => toggleSort("role")} />
-                        <SortHeader label="Sponsor" active={sort.key === "sponsor"} dir={sort.dir} onSort={() => toggleSort("sponsor")} />
-                        <SortHeader label="Match" active={sort.key === "match"} dir={sort.dir} onSort={() => toggleSort("match")} />
-                        <SortHeader label="Stage" active={sort.key === "stage"} dir={sort.dir} onSort={() => toggleSort("stage")} />
-                        <SortHeader label="Added" active={sort.key === "added"} dir={sort.dir} onSort={() => toggleSort("added")} />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((j) => {
-                        const isOpen = open.has(j.id);
-                        return (
-                          <Fragment key={j.id}>
-                            <tr className="border-t border-border align-top">
-                              <td className="py-2">
-                                <button type="button" onClick={() => toggleOpen(j.id)} aria-expanded={isOpen} aria-controls={`job-detail-${j.id}`} className="grid size-8 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground">
-                                  <ChevronRight size={16} aria-hidden className={isOpen ? "rotate-90" : ""} />
-                                  <span className="sr-only">{isOpen ? "Hide" : "Show"} details for {j.job_title}</span>
-                                </button>
-                              </td>
-                              <td className="py-2 pr-3">
-                                <Link className="font-medium text-primary underline-offset-2 hover:underline" href={`/jobs/${j.id}`}>{j.job_title}</Link>
-                                <div className="text-xs text-muted-foreground">{j.company_name ?? "Employer not identified"}{j.location ? ` - ${j.location}` : ""}</div>
-                              </td>
-                              <td className="py-2 pr-3"><SponsorBadge status={j.sponsor_status} override={j.sponsor_override} /></td>
-                              <td className="py-2 pr-3">
-                                {j.match_score !== null ? <Badge tone={j.match_score >= 70 ? "ok" : "warn"}>{j.match_score}%</Badge> : <Badge>{j.workflow_stage === "SALARY_CHECKED" ? "Scoring..." : "Not scored"}</Badge>}
-                              </td>
-                              <td className="py-2 pr-3"><StageBadge stage={j.workflow_stage} /></td>
-                              <td className="py-2 text-xs text-muted-foreground">{new Date(j.created_at).toLocaleDateString("en-GB")}</td>
-                            </tr>
-                            {isOpen && (
-                              <tr id={`job-detail-${j.id}`} className="bg-muted/40">
-                                <td />
-                                <td colSpan={5} className="pb-3 pr-3 pt-2">
-                                  <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
-                                    <div className="flex gap-2"><dt className="text-muted-foreground">Salary:</dt><dd>{j.salary_raw ?? "Not stated in the posting"}</dd></div>
-                                    <div className="flex gap-2"><dt className="text-muted-foreground">Source:</dt><dd>{sourceLabel(j.source)}</dd></div>
-                                    <div className="flex gap-2"><dt className="text-muted-foreground">Posting:</dt><dd><PostingLink url={j.apply_url} label="Open posting" /></dd></div>
-                                    {j.imported_match_score !== null && <div className="flex gap-2"><dt className="text-muted-foreground">Imported score:</dt><dd>{j.imported_match_score}% (kept separate)</dd></div>}
-                                  </dl>
-                                  <Link className="mt-2 inline-block text-xs text-primary underline" href={`/jobs/${j.id}`}>Open the full job page</Link>
-                                </td>
-                              </tr>
-                            )}
-                          </Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </>
-          )}
-        </Card>
+    </Fragment>
+  );
+
+  return (
+    <>
+      <PageHeader
+        title="Jobs"
+        description="Paste a posting or import a digest. Each job gets a sponsor check, the salary as stated, and a match score."
+        actions={hasJobs ? <a href="#add-job" className="inline-flex min-h-9 items-center rounded-lg border border-border-strong bg-muted px-3.5 text-sm hover:bg-border pointer-coarse:min-h-11">Add a job</a> : undefined}
+      />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+        {/* The daily task is scanning the list, so it leads; with no jobs yet, adding one leads instead. */}
+        {hasJobs ? [listBlock, intakeBlock] : [intakeBlock, listBlock]}
       </div>
     </>
   );

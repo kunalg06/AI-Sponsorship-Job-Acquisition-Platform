@@ -8,12 +8,15 @@ import { PageHeader } from "@/components/ui/page-header";
 export default function Roadmap() {
   const { data, error, reload } = useApi(api.roadmap);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
 
   async function set(id: number, status: string) {
     setSaveError(null);
+    setSaved(null);
     try {
       await api.setMilestone(id, status);
       await reload();
+      setSaved("Milestone status saved.");
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Failed");
     }
@@ -25,6 +28,7 @@ export default function Roadmap() {
       <PageHeader title="Roadmap" description="Preparation milestones toward your goal." />
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {saveError && <p role="alert" className="text-sm text-danger">{saveError}</p>}
+      <p role="status" className="sr-only">{saved}</p>
       {data && (
         <Card>
           <CardTitle>{data.goal ? `${data.goal.description} (target ${data.goal.target_date})` : "No goal set"}</CardTitle>
@@ -36,7 +40,7 @@ export default function Roadmap() {
                 <span><span className="text-muted-foreground">{m.month_label}</span> - {m.title}</span>
                 <select
                   aria-label={`Status for ${m.title}`}
-                  className="rounded-lg border border-border bg-background px-2 py-1 text-sm"
+                  className="min-h-9 rounded-lg border border-border-strong bg-background px-2 py-1 text-sm pointer-coarse:min-h-11"
                   value={m.status}
                   onChange={(e) => set(m.id, e.target.value)}
                 >
