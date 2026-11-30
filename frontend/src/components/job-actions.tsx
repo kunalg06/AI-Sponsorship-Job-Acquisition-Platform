@@ -7,7 +7,13 @@ import { api, ApiError, type GenResult } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
-const KIND: Record<string, string> = { resume_docx: "Tailored resume (.docx)", resume_ats_txt: "ATS plain-text resume", cover_letter_docx: "Cover letter (.docx)" };
+const KIND: Record<string, string> = {
+  resume_pdf: "Tailored resume (PDF, ATS-ready)",
+  resume_docx: "Tailored resume (.docx, editable)",
+  cover_letter_pdf: "Cover letter (PDF)",
+  cover_letter_docx: "Cover letter (.docx, editable)",
+  resume_ats_txt: "Resume, plain text (PDF unavailable)",
+};
 
 function errText(e: unknown) {
   return e instanceof ApiError ? `${e.message}${e.retryable ? " You can retry." : ""}` : "Unexpected error";

@@ -69,7 +69,7 @@ with the same job and CV:
 - **Less to generate.** Before, one call wrote a whole plain-text resume plus cover letter plus notes, and a
   second returned an edit for every paragraph. Now one call writes a ~170 word cover letter and one returns
   only the few resume paragraphs worth rewording (chosen by structure: the summary and experience/project
-  bullets, never skills, headings, contact lines or URLs). The plain-text resume is read back from the
+  bullets, never skills, headings, contact lines or URLs). The PDF is converted from the
   finished Word file. A rewrite that is longer than the original is sent back once, then dropped.
 - **Smaller prompts.** Posting text is capped (2,500 characters) and the cover letter sees a compact profile,
   not the whole CV. Both calls start with the same posting text, so Ollama reuses the processed prefix.

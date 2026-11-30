@@ -7,11 +7,13 @@ import { api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 
 const KIND: Record<string, string> = {
+  resume_pdf: "Tailored resume (PDF)",
   resume_docx: "Tailored resume (.docx)",
+  cover_letter_pdf: "Cover letter (PDF)",
   cover_letter_docx: "Cover letter (.docx)",
   resume_ats_txt: "Resume, plain text",
 };
-const ORDER = ["resume_docx", "cover_letter_docx", "resume_ats_txt"];
+const ORDER = ["resume_pdf", "resume_docx", "cover_letter_pdf", "cover_letter_docx", "resume_ats_txt"];
 
 export function RecentlyApplied() {
   const { data, error } = useApi(api.recentApplications);

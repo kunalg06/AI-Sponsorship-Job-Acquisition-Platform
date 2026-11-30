@@ -71,6 +71,7 @@ export type JobRow = {
   company_name: string | null;
   location: string | null;
   source: string | null;
+  apply_url: string | null;
   workflow_stage: string | null;
   sponsor_status: string | null;
   salary_raw: string | null;

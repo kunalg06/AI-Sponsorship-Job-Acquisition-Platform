@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { PostingLink, sourceLabel } from "@/components/source";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { SponsorBadge, StageBadge } from "@/components/verdicts";
@@ -110,11 +111,12 @@ export default function Jobs() {
 
         <Card>
           <CardTitle>All jobs</CardTitle>
+          <p className="mb-3 text-xs text-muted-foreground">Jobs here come only from postings you paste and digest files you import. Nothing is scraped or fetched from job boards; the link is the one you saved with the posting.</p>
           {list.error && <p role="alert" className="text-sm text-danger">{list.error}</p>}
           {list.data && list.data.length === 0 && <p className="text-sm text-muted-foreground">No jobs yet. Paste a posting or import a digest above.</p>}
           {list.data && list.data.length > 0 && (
-            <div className="overflow-x-auto"><table className="w-full min-w-[40rem] text-left text-sm">
-              <thead className="text-xs text-muted-foreground"><tr><th className="py-2">Role</th><th>Sponsor</th><th>Salary</th><th>Match</th><th>Stage</th></tr></thead>
+            <div className="overflow-x-auto"><table className="w-full min-w-[48rem] text-left text-sm">
+              <thead className="text-xs text-muted-foreground"><tr><th className="py-2">Role</th><th>Sponsor</th><th>Salary</th><th>Match</th><th>Stage</th><th>Source</th></tr></thead>
               <tbody>
                 {list.data.map((j) => (
                   <tr key={j.id} className="border-t border-border">
@@ -129,6 +131,7 @@ export default function Jobs() {
                       {j.imported_match_score !== null && <div className="text-xs text-muted-foreground">imported: {j.imported_match_score}%</div>}
                     </td>
                     <td><StageBadge stage={j.workflow_stage} /></td>
+                    <td className="py-2 text-xs"><div className="text-muted-foreground">{sourceLabel(j.source)}</div><PostingLink url={j.apply_url} label="Open posting" /></td>
                   </tr>
                 ))}
               </tbody>

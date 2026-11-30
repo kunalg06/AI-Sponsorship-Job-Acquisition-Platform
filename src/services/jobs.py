@@ -320,7 +320,7 @@ def list_jobs(settings: Settings, limit: int = 100) -> list[dict]:
     conn = _jobs_conn(settings)
     try:
         rows = conn.execute(
-            """SELECT id, job_title, company_name, location, source, workflow_stage, sponsor_status,
+            """SELECT id, job_title, company_name, location, source, apply_url, workflow_stage, sponsor_status,
                       salary_raw, match_score, imported_match_score, applied_status, sponsor_override, created_at
                FROM jobs ORDER BY id DESC LIMIT ?""",
             (limit,),

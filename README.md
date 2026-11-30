@@ -16,7 +16,7 @@ Full scope and design rationale: [`docs/v1-scope.md`](docs/v1-scope.md).
 3. **Sponsor status check** — looks the employer up against the register. Never guesses: an agency posting with a redacted client returns "can't verify," not a false negative.
 4. **Salary** — shown exactly as the posting states it; left blank when the posting has none. No threshold is guessed.
 5. **Match scoring** — scores the posting against the CV you uploaded on the Profile page as a go/no-go gate before spending effort tailoring.
-6. **Resume & cover letter tailoring** — generates a tailored resume, ATS-friendly version, and cover letter per job, cached on content hash.
+6. **Resume & cover letter tailoring** — generates a tailored resume (Word and PDF, your formatting kept) and a cover letter (Word and PDF) per job, cached on content hash.
 7. **Cold outreach drafting** — drafts channel-length-aware outreach messages (LinkedIn note vs. email) for you to review and send yourself.
 8. **Application tracker** — tracks each (company, role) pair through Applied/Discard, with day 3/7/14 follow-up reminders (never auto-sent).
 9. **Goal/roadmap planner** — tracks a phased prep plan against a fixed sponsorship deadline.

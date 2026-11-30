@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { ApplicationActions, DocumentsCard, OutreachCard, SponsorOverrideCard } from "@/components/job-actions";
+import { PostingLink, sourceLabel } from "@/components/source";
 import { SponsorBadge, StageBadge } from "@/components/verdicts";
 import { api, type JobDetail } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
@@ -108,7 +109,8 @@ export default function JobPage() {
             <Row k="Location" v={x.location ?? "Not stated"} />
             <Row k="Recruiter" v={x.recruiter_name} />
             <Row k="Contact" v={x.recruiter_contact} />
-            <Row k="Application URL" v={j.apply_url} />
+            <Row k="Source" v={sourceLabel(j.source)} />
+            <Row k="Original posting" v={<PostingLink url={j.apply_url} />} />
           </dl>
         </Card>
 

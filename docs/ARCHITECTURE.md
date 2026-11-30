@@ -99,8 +99,8 @@ indefinitely unless `JOBS_TTL_DAYS` is set. The database files are git-ignored, 
 
 Two short model calls: a ~170 word cover letter, and a handful of resume paragraph rewrites (only the
 summary and experience/project bullets are offered; headings, skills and contact lines never are). A
-rewrite longer than its original is never applied. The plain-text resume is read back from the finished
-Word file. About 15 s on a 6 GB GPU with `OLLAMA_DOCS_MODEL=qwen2:7b` (see `docs/LOCAL_APP.md`, Speed).
+rewrite longer than its original is never applied. The Word files are converted to PDF with LibreOffice (a plain-text
+copy is written only if that fails). About 15 s on a 6 GB GPU with `OLLAMA_DOCS_MODEL=qwen2:7b` (see `docs/LOCAL_APP.md`, Speed).
 
 Drafts are cached on a sha256 of: resume text, template file hash, job text, company, prompt versions
 and the model name. Same inputs reuse the stored files; any change regenerates; every generation is kept
