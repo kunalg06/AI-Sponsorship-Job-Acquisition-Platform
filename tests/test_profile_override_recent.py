@@ -208,7 +208,7 @@ def test_recent_applications_lists_applied_jobs_with_their_tailored_files(settin
     docs.set_application_status(settings, job_id, "applied")
     rows = docs.recent_applications(settings)
     assert len(rows) == 1 and rows[0]["company_name"] == "Acme" and rows[0]["salary_raw"] == "£60,000"
-    assert {d["kind"] for d in rows[0]["documents"]} == {"resume_docx", "cover_letter_docx", "resume_ats_txt"}
+    assert {d["kind"] for d in rows[0]["documents"]} == {"resume_docx", "resume_pdf", "cover_letter_docx", "cover_letter_pdf"}
     assert all(d["exists"] for d in rows[0]["documents"])
     folder = settings.generated_dir / next(p.name for p in settings.generated_dir.iterdir())
     assert (folder / "company_details.md").read_text(encoding="utf-8").count("£60,000") == 1

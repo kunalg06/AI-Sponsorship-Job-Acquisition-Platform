@@ -14,6 +14,7 @@ from jobs.db import connect as connect_jobs, insert_job
 from jobs.docx_tailor import Rewrite, TargetedEdits
 from jobs.extract import JobExtraction
 from jobs.outreach import OutreachDraft
+from jobs.pdf_export import PdfConversionError
 from jobs.tailor import CoverLetterOut
 from llm_provider import LLMUnavailable
 from llm_provider.base import StructuredResult
@@ -23,6 +24,16 @@ from roadmap import db as roadmap_db
 from services import documents as docs
 from services.jobs import IntakeError
 from services.settings import Settings
+
+
+@pytest.fixture(autouse=True)
+def fake_pdf(monkeypatch):
+    """LibreOffice is slow and not always installed; stand in for it. Tests that need the failure path override this."""
+    def convert(docx_path, *, timeout=60.0):
+        pdf = docx_path.with_suffix(".pdf")
+        pdf.write_bytes(b"%PDF-1.4 fake")
+        return pdf
+    monkeypatch.setattr(docs, "convert_docx_to_pdf", convert)
 
 
 SUMMARY_INDEX = 2  # paragraph index of the summary in the fixture below
@@ -85,7 +96,7 @@ def test_generate_creates_valid_drafts_and_history(settings, job_id):
     out = docs.generate_documents(settings, job_id, provider=p)
     assert out["cached"] is False and p.calls == 2
     kinds = {d["kind"] for d in out["documents"]}
-    assert kinds == {"resume_docx", "resume_ats_txt", "cover_letter_docx"}
+    assert kinds == {"resume_docx", "resume_pdf", "cover_letter_docx", "cover_letter_pdf"}  # PDFs replace the plain-text copy
     assert out["portfolio_gaps"] == ["Kubernetes"] and "Nothing has been sent" in out["notice"]
     for d in out["documents"]:
         path = docs.document_file(settings, d["id"])
@@ -103,7 +114,7 @@ def test_repeat_generation_uses_cache_and_force_keeps_history(settings, job_id):
     assert again["portfolio_gaps"] == ["Kubernetes"]
     forced = docs.generate_documents(settings, job_id, provider=p, force=True)
     assert forced["cached"] is False and p.calls == 4
-    assert len(docs.list_documents(settings, job_id)) == 6  # earlier versions are kept
+    assert len(docs.list_documents(settings, job_id)) == 8  # earlier versions are kept
 
 
 def test_changed_resume_or_model_busts_the_cache(settings, job_id):
@@ -121,8 +132,25 @@ def test_changed_resume_or_model_busts_the_cache(settings, job_id):
 def test_missing_template_still_produces_text_and_cover_letter_with_warning(settings, job_id):
     (settings.resume_dir / "cv.docx").unlink()
     out = docs.generate_documents(settings, job_id, provider=FakeProvider())
-    assert {d["kind"] for d in out["documents"]} == {"resume_ats_txt", "cover_letter_docx"}
+    assert {d["kind"] for d in out["documents"]} == {"resume_pdf", "cover_letter_docx", "cover_letter_pdf"}
     assert any("No base resume" in w for w in out["warnings"])
+
+
+def test_pdf_failure_keeps_word_files_and_falls_back_to_plain_text(settings, job_id, monkeypatch):
+    def broken(docx_path, *, timeout=60.0):
+        raise PdfConversionError("LibreOffice ('soffice') not found")
+    monkeypatch.setattr(docs, "convert_docx_to_pdf", broken)
+    out = docs.generate_documents(settings, job_id, provider=FakeProvider())
+    assert {d["kind"] for d in out["documents"]} == {"resume_docx", "cover_letter_docx", "resume_ats_txt"}
+    assert any("Could not make a PDF" in w for w in out["warnings"])
+
+
+def test_pdf_download_is_served_as_a_pdf(settings, job_id):
+    out = docs.generate_documents(settings, job_id, provider=FakeProvider())
+    pdf = next(d for d in out["documents"] if d["kind"] == "resume_pdf")
+    client = TestClient(create_app(settings))
+    r = client.get(f"/api/documents/{pdf['id']}/download")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content.startswith(b"%PDF")
 
 
 def test_no_resume_on_file_is_a_clear_non_retryable_error(tmp_path):
@@ -257,7 +285,7 @@ def test_api_documents_download_and_actions(settings, job_id, monkeypatch):
     dl = client.get(f"/api/documents/{doc['id']}/download")
     assert dl.status_code == 200 and len(dl.content) > 0
     assert client.get("/api/documents/9999/download").status_code == 404
-    assert len(client.get(f"/api/jobs/{job_id}/documents").json()) == 3
+    assert len(client.get(f"/api/jobs/{job_id}/documents").json()) == 4
     assert client.post("/api/jobs/999/documents", json={}).status_code == 404
     assert client.post(f"/api/applications/{job_id}/action", json={"action": "applied"}).json()["applied_status"] == "applied"
     assert client.post("/api/applications/999/action", json={"action": "applied"}).status_code == 404

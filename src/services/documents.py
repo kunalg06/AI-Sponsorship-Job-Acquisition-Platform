@@ -28,6 +28,7 @@ from jobs.docx_tailor import (
     select_rewrite_candidates,
     write_plain_docx,
 )
+from jobs.pdf_export import PdfConversionError, convert_docx_to_pdf
 from jobs.outreach import CHANNELS, LINKEDIN_NOTE_MAX_CHARS, OutreachLengthError, PROMPT_VERSION as OUTREACH_PROMPT_VERSION, draft_outreach_message
 from jobs.outreach_db import ensure_schema as ensure_outreach_schema, insert_contact, insert_outreach_message, list_outreach_messages, mark_outreach_write_failed
 from jobs.tailor import COVER_PROMPT_VERSION as TAILOR_PROMPT_VERSION, generate_cover_letter, job_block
@@ -194,7 +195,7 @@ def _write_company_details(folder: Path, job) -> None:
 
 
 def generate_documents(settings: Settings, job_id: int, *, force: bool = False, provider: Optional[LLMProvider] = None) -> dict:
-    """Tailored resume (.docx, original formatting kept), ATS plain-text resume and cover letter.
+    """Tailored resume (.docx and a PDF with the same formatting) and cover letter (PDF).
     Returns {"cached": bool, "documents": [...], "evidence_notes", "portfolio_gaps", "warnings", "notice"}.
 
     Two short model calls (a ~170 word cover letter; a handful of resume paragraph rewrites). The ATS
@@ -260,7 +261,10 @@ def generate_documents(settings: Settings, job_id: int, *, force: bool = False, 
 
         cover_path = out_dir / "cover_letter.docx"
         write_plain_docx(cover_letter, cover_path)
+        cover_pdf = _to_pdf(cover_path, "cover letter", warnings)
         files.append(("cover_letter_docx", cover_path))
+        if cover_pdf:
+            files.append(("cover_letter_pdf", cover_pdf))
 
         page_risk = None
         if template:
@@ -273,12 +277,19 @@ def generate_documents(settings: Settings, job_id: int, *, force: bool = False, 
                 warnings.append(page_risk)
             if not edits:
                 warnings.append("The model proposed no resume changes that were safe to apply, so the resume keeps your original wording.")
+            resume_pdf = _to_pdf(resume_path, "resume", warnings)  # same layout as the Word file
         else:
             ats_text = resume_text
-            warnings.append("No base resume .docx on file, so only the ATS text and cover letter were produced. Upload a .docx CV on the Profile page to get a formatted tailored resume.")
-        ats_path = out_dir / "resume_ats.txt"
-        ats_path.write_text(ats_text, encoding="utf-8")
-        files.append(("resume_ats_txt", ats_path))
+            warnings.append("No base resume .docx on file, so the resume is plain text without your formatting. Upload a .docx CV on the Profile page to get a formatted tailored resume.")
+            plain_path = out_dir / "resume_plain.docx"
+            write_plain_docx(ats_text, plain_path)
+            resume_pdf = _to_pdf(plain_path, "resume", warnings)
+        if resume_pdf:
+            files.append(("resume_pdf", resume_pdf))
+        else:  # PDF conversion unavailable: keep a plain-text copy so there is always an ATS-safe file
+            ats_path = out_dir / "resume_ats.txt"
+            ats_path.write_text(ats_text, encoding="utf-8")
+            files.append(("resume_ats_txt", ats_path))
 
         seconds = round(time.monotonic() - started, 1)
         evidence = [f"{len(edits)} resume paragraph(s) reworded; the rest are unchanged."]
@@ -306,6 +317,16 @@ def generate_documents(settings: Settings, job_id: int, *, force: bool = False, 
         }
     finally:
         conn.close()
+
+
+def _to_pdf(docx_path: Path, label: str, warnings: list[str]) -> Optional[Path]:
+    """Word -> PDF through LibreOffice (layout is kept). A failure is a warning, not an error: the
+    Word file is still delivered."""
+    try:
+        return convert_docx_to_pdf(docx_path, timeout=90.0)
+    except PdfConversionError as exc:
+        warnings.append(f"Could not make a PDF of the {label} ({exc}). Install LibreOffice to get PDFs; the Word file is still available.")
+        return None
 
 
 def _stored_meta(job) -> dict:
