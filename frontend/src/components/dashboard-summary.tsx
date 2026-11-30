@@ -1,15 +1,11 @@
 "use client";
 import Link from "next/link";
 import { CircleAlert } from "lucide-react";
-import { api, type JobRow } from "@/lib/api";
+import { api } from "@/lib/api";
+import { needsReview } from "@/lib/job-rules";
 import { SponsorBadge } from "@/components/verdicts";
 import { useApi } from "@/lib/use-api";
 import { cn } from "@/lib/utils";
-
-// Same rule as the Jobs page: a stage that needs review, or a sponsor result the user has not yet settled.
-const needsReview = (j: JobRow) =>
-  j.workflow_stage === "REVIEW_REQUIRED" ||
-  (j.sponsor_status !== null && ["fuzzy_match", "cannot_verify"].includes(j.sponsor_status) && !j.sponsor_override);
 
 type Stat = { label: string; value: number | null; href: string; hint: string; attention?: boolean };
 

@@ -16,7 +16,7 @@ Defined in `frontend/src/app/globals.css`. Components use token names only, neve
 | `--success` / `--warning` / `--danger` | #4ade80 / #fbbf24 / #f87171 | status, always with text and icon |
 
 ## Type
-System UI stack. Scale: page title 24/32 semibold; section title 14/20 semibold; body 14/20; label 13/18 medium; caption 12/16.
+System UI stack. Scale: page title 24/32 semibold; section title 14/20 semibold; body 14/20; label 13/18 medium; caption and helper text 13/18.
 Numbers in tables use tabular figures.
 
 ## Space, radius, borders

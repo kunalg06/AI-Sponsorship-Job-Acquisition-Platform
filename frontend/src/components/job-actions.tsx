@@ -154,7 +154,7 @@ export function ApplicationActions({ jobId, status, onChange }: { jobId: number;
     <Card>
       <CardTitle>Application</CardTitle>
       <p className="mb-3 text-sm">Status: <Badge tone={status === "applied" ? "ok" : "neutral"}>{status === "applied" ? "Applied" : status === "discarded" ? "Discarded" : "Not applied yet"}</Badge></p>
-      <p className="mb-3 text-xs text-muted-foreground">Marking applied only records it here and starts day 3, 7 and 14 follow-up reminders. Nothing is submitted for you. There is no undo yet, so mark it only once you have applied yourself.</p>
+      <p className="mb-3 text-sm text-muted-foreground">Marking applied only records it here and starts day 3, 7 and 14 follow-up reminders. Nothing is submitted for you. There is no undo yet, so mark it only once you have applied yourself.</p>
       {confirm ? (
         <div role="group" aria-label={confirm === "applied" ? "Confirm applied" : "Confirm discard"} className="flex flex-wrap items-center gap-3">
           <span className="text-sm">

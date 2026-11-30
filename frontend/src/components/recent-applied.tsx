@@ -18,13 +18,13 @@ const ORDER = ["resume_pdf", "resume_docx", "cover_letter_pdf", "cover_letter_do
 // `compact` (dashboard): the latest few, without the saved-folder path; the full list lives on Applications.
 const COMPACT_LIMIT = 5;
 
-export function RecentlyApplied({ compact = false }: { compact?: boolean }) {
+export function RecentlyApplied({ compact = false, title = "Recently applied", followUpDue }: { compact?: boolean; title?: string; followUpDue?: Set<number> }) {
   const { data: all, error } = useApi(api.recentApplications);
   const data = compact && all ? all.slice(0, COMPACT_LIMIT) : all;
   return (
     <Card>
       <div className="flex items-baseline justify-between gap-3">
-        <CardTitle>Recently applied</CardTitle>
+        <CardTitle>{title}</CardTitle>
         {compact && all && all.length > COMPACT_LIMIT && (
           <Link className="mb-3 text-sm text-primary underline" href="/applications">View all {all.length}</Link>
         )}
@@ -44,6 +44,7 @@ export function RecentlyApplied({ compact = false }: { compact?: boolean }) {
               <span className="text-muted-foreground">applied {new Date(a.applied_at).toLocaleDateString("en-GB")}</span>
               <SponsorBadge status={a.sponsor_status} override={a.sponsor_override} />
               {a.match_score !== null && <Badge>{a.match_score}% match</Badge>}
+              {followUpDue?.has(a.id) && <Badge tone="warn">follow-up due</Badge>}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               {[a.location, a.salary_raw].filter(Boolean).join(" - ")}

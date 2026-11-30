@@ -8,6 +8,7 @@ import { Callout } from "@/components/ui/callout";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Card, CardTitle } from "@/components/ui/card";
 import { ApplicationActions, DocumentsCard, OutreachCard, SponsorOverrideCard } from "@/components/job-actions";
+import { ErrorState } from "@/components/ui/state";
 import { PostingLink, sourceLabel } from "@/components/source";
 import { SponsorBadge, StageBadge } from "@/components/verdicts";
 import { api, type JobDetail } from "@/lib/api";
@@ -66,7 +67,14 @@ export default function JobPage() {
   }, [heading]);
 
   if (loading && !data) return <p className="text-sm text-muted-foreground">Loading...</p>;
-  if (error || !data) return <p role="alert" className="text-sm text-danger">{error ?? "Not found"}</p>;
+  if (error || !data) {
+    return (
+      <>
+        <title>Job not found - Sponsorship Jobs</title>
+        <ErrorState title="This job could not be opened" message={error ?? "Not found"} href="/jobs" linkLabel="Back to jobs" />
+      </>
+    );
+  }
   const j: JobDetail = data;
   const x = j.extracted;
   const waiting = scoring && !gaveUp;
@@ -148,6 +156,9 @@ export default function JobPage() {
           </Card>
         </div>
 
+        <DocumentsCard jobId={j.id} onChange={reload} />
+        <ApplicationActions jobId={j.id} status={j.applied_status} onChange={reload} />
+
         <SponsorOverrideCard jobId={j.id} current={j.sponsor_override} registerStatus={j.sponsor.status} onChange={reload} />
 
         <Card>
@@ -155,20 +166,25 @@ export default function JobPage() {
           <dl>
             <Row k="Salary (as written in the posting)" v={j.salary.text ?? "Not stated"} />
             <Row k="Employer" v={x.company_name} />
-            <Row k="Employer used for sponsor check" v={x.employer_name_for_sponsor_check ?? "Not identified"} />
-            <Row k="Agency posting" v={x.is_agency_posting ? `Yes (${x.agency_name ?? "unnamed"})` : "No"} />
-            <Row k="Client" v={x.client_name} />
-            <Row k="Location" v={x.location ?? "Not stated"} />
-            <Row k="Recruiter" v={x.recruiter_name} />
-            <Row k="Contact" v={x.recruiter_contact} />
-            <Row k="Source" v={sourceLabel(j.source)} />
             <Row k="Original posting" v={<PostingLink url={j.apply_url} />} />
           </dl>
-          <p className="mt-2 text-xs text-muted-foreground">Salary is copied from the posting as written and left blank when the posting gives none.</p>
+          <details className="group mt-1">
+            <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1 text-sm text-primary [&::-webkit-details-marker]:hidden pointer-coarse:min-h-11">
+              <span className="group-open:hidden">Show all extracted details</span>
+              <span className="hidden group-open:inline">Hide extracted details</span>
+            </summary>
+            <dl>
+              <Row k="Employer used for sponsor check" v={x.employer_name_for_sponsor_check ?? "Not identified"} />
+              <Row k="Agency posting" v={x.is_agency_posting ? `Yes (${x.agency_name ?? "unnamed"})` : "No"} />
+              <Row k="Client" v={x.client_name} />
+              <Row k="Location" v={x.location ?? "Not stated"} />
+              <Row k="Recruiter" v={x.recruiter_name} />
+              <Row k="Contact" v={x.recruiter_contact} />
+              <Row k="Source" v={sourceLabel(j.source)} />
+            </dl>
+          </details>
+          <p className="mt-2 text-sm text-muted-foreground">Salary is copied from the posting as written and left blank when the posting gives none.</p>
         </Card>
-
-        <DocumentsCard jobId={j.id} onChange={reload} />
-        <ApplicationActions jobId={j.id} status={j.applied_status} onChange={reload} />
 
         <Disclosure title="Outreach drafts" summary="never sent automatically">
           <OutreachCard jobId={j.id} bare />
@@ -182,7 +198,7 @@ export default function JobPage() {
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-muted-foreground">{j.raw_text}</pre>
         </Disclosure>
       </div>
-      <p className="mt-4 text-xs text-muted-foreground">{j.disclaimer}</p>
+      <p className="mt-4 max-w-prose text-sm text-muted-foreground">{j.disclaimer}</p>
     </>
   );
 }

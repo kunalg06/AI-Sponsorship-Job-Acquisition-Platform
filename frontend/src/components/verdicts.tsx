@@ -18,19 +18,21 @@ const SPONSOR: Record<string, [string, Tone]> = {
 // settled result (confirmed, not on register, your own decision) even at a glance, not only through the label.
 const UNCERTAIN = new Set(["fuzzy_match", "cannot_verify", "skipped"]);
 const DASHED = "border border-dashed border-current";
+// Sponsor certainty is the product's main signal, so its badge is a step larger and bolder than anything beside it.
+const HEAVY = "px-3 py-1 text-[13px] font-semibold";
 
 function pick(map: Record<string, [string, Tone]>, value: string | null) {
-  if (!value) return <Badge className={DASHED}>Not checked</Badge>;
+  if (!value) return <Badge className={`${HEAVY} ${DASHED}`}>Not checked</Badge>;
   const key = value.toLowerCase();
   const [label, tone] = map[key] ?? [value, "neutral" as Tone];
-  return <Badge tone={tone} className={UNCERTAIN.has(key) ? DASHED : undefined}>{label}</Badge>;
+  return <Badge tone={tone} className={UNCERTAIN.has(key) ? `${HEAVY} ${DASHED}` : HEAVY}>{label}</Badge>;
 }
 
 const OVERRIDE: Record<string, string> = { confirmed: "You confirmed sponsorship", not_applicable: "UK register not applicable (you set)" };
 
 // Your own decision, when you made one, is shown instead of the register result (which stays visible on the job page).
 export const SponsorBadge = ({ status, override }: { status: string | null; override?: string | null }) =>
-  override ? <Badge tone="ok">{OVERRIDE[override] ?? override}</Badge> : pick(SPONSOR, status);
+  override ? <Badge tone="ok" className={HEAVY}>{OVERRIDE[override] ?? override}</Badge> : pick(SPONSOR, status);
 
 // Plain-language names for the workflow stages (SPEC section 8). Unknown stages fall back to the raw name, lowercased.
 const STAGE: Record<string, string> = {
@@ -38,7 +40,7 @@ const STAGE: Record<string, string> = {
   EXTRACTED: "Details extracted",
   DEDUPLICATION_REVIEW: "Possible duplicate",
   SPONSOR_CHECKED: "Sponsor checked",
-  SALARY_CHECKED: "Salary read, scoring",
+  SALARY_CHECKED: "Scoring against your profile",
   MATCH_SCORED: "Scored",
   READY_FOR_USER_REVIEW: "Ready for you to review",
   REVIEW_REQUIRED: "Needs your review",
@@ -49,10 +51,11 @@ const STAGE: Record<string, string> = {
 };
 
 export function StageBadge({ stage }: { stage: string | null }) {
-  if (!stage) return <Badge>Legacy</Badge>;
-  const review = stage === "REVIEW_REQUIRED";
+  if (!stage) return <span className="text-[13px] text-muted-foreground">Legacy</span>;
   const label = STAGE[stage] ?? stage.replaceAll("_", " ").toLowerCase();
-  return <Badge tone={review ? "warn" : stage === "READY_FOR_USER_REVIEW" ? "ok" : "neutral"}>{label}</Badge>;
+  // Only a stage that needs the user is a badge; the rest is plain text so it does not compete with the sponsor result.
+  if (stage === "REVIEW_REQUIRED") return <Badge tone="warn">{label}</Badge>;
+  return <span className="text-[13px] text-muted-foreground">{label}</span>;
 }
 
 /** What each sponsor label means, in one place. Mirrors the backend's statuses; a register match is never a promise. */

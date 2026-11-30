@@ -4,6 +4,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 import { PageHeader } from "@/components/ui/page-header";
+import { ErrorState } from "@/components/ui/state";
 
 export default function Roadmap() {
   const { data, error, reload } = useApi(api.roadmap);
@@ -26,7 +27,7 @@ export default function Roadmap() {
   return (
     <>
       <PageHeader title="Roadmap" description="Preparation milestones toward your goal." />
-      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {error && <ErrorState title="The roadmap could not be loaded" message={error} />}
       {saveError && <p role="alert" className="text-sm text-danger">{saveError}</p>}
       <p role="status" className="mb-3 text-sm text-success">{saved}</p>
       {data && (

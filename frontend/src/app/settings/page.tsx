@@ -5,6 +5,7 @@ import { LlmCard } from "@/components/status";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 import { PageHeader } from "@/components/ui/page-header";
+import { ErrorState } from "@/components/ui/state";
 
 export default function Settings() {
   const { data, error } = useApi(api.config);
@@ -15,22 +16,18 @@ export default function Settings() {
         <LlmCard />
         <Card>
           <CardTitle>Configuration (read-only)</CardTitle>
-          {error && (
-            <p role="alert" className="text-sm text-danger">
-              {error}
-            </p>
-          )}
+          {error && <ErrorState title="The configuration could not be loaded" message={error} />}
           {data && (
             <dl className="space-y-2 text-sm">
               {Object.entries(data.databases).map(([k, v]) => (
                 <div key={k} className="flex min-w-0 justify-between gap-4">
                   <dt>{k}.db</dt>
-                  <dd className="min-w-0 truncate text-muted-foreground">{v}</dd>
+                  <dd className="min-w-0 truncate text-muted-foreground" title={v}>{v}</dd>
                 </div>
               ))}
               <div className="flex min-w-0 justify-between gap-4">
                 <dt>Generated documents</dt>
-                <dd className="min-w-0 truncate text-muted-foreground">{data.generated_dir}</dd>
+                <dd className="min-w-0 truncate text-muted-foreground" title={data.generated_dir}>{data.generated_dir}</dd>
               </div>
               <div className="flex min-w-0 justify-between gap-4">
                 <dt>Legacy Gemini key</dt>
@@ -40,6 +37,7 @@ export default function Settings() {
               </div>
             </dl>
           )}
+          {data && <p className="mt-3 text-sm text-muted-foreground">The Gemini key is used only by the old command-line tailoring command. This app does not use it.</p>}
           <p className="mt-4 text-xs text-muted-foreground">Change values in .env (see .env.example) and restart the backend.</p>
         </Card>
       </div>

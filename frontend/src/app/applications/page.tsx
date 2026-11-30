@@ -28,7 +28,8 @@ export default function Applications() {
     <>
       <PageHeader title="Applications" description="What you applied to, with the files you used, and follow-ups that are due." />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-        <RecentlyApplied />
+        <RecentlyApplied title="Applied" followUpDue={new Set((apps.data ?? []).filter((a) => a.due_milestone).map((a) => a.id))} />
+        {apps.data && apps.data.length > 30 && <p className="text-sm text-muted-foreground">Showing the 30 most recent of {apps.data.length} applications.</p>}
         <Card>
           <CardTitle>Follow-ups due (day 3, 7, 14)</CardTitle>
           {error && <p role="alert" className="text-sm text-danger">{error}</p>}
@@ -42,18 +43,6 @@ export default function Applications() {
                   <Link className="inline-flex min-h-9 items-center text-primary underline pointer-coarse:min-h-11" href={`/jobs/${r.job_id}`}>{r.job_title}</Link> at {r.company_name ?? "unknown employer"}
                 </span>
                 <Button variant="primary" onClick={() => done(r.job_id, r.milestone)}>Mark follow-up done</Button>
-              </li>
-            ))}
-          </ul>
-        </Card>
-        <Card>
-          <CardTitle>Applied</CardTitle>
-          {apps.data && apps.data.length === 0 && <p className="text-sm text-muted-foreground">No applications recorded yet. Use "I applied" on a job.</p>}
-          <ul className="space-y-1.5 text-sm">
-            {apps.data?.map((a) => (
-              <li key={a.id}>
-                <Link className="inline-flex min-h-9 items-center text-primary underline pointer-coarse:min-h-11" href={`/jobs/${a.id}`}>{a.job_title}</Link> at {a.company_name ?? "unknown employer"} - applied {new Date(a.applied_at).toLocaleDateString("en-GB")}
-                {a.due_milestone ? <> <Badge tone="warn">follow-up due</Badge></> : null}
               </li>
             ))}
           </ul>

@@ -5,6 +5,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 import { PageHeader } from "@/components/ui/page-header";
+import { ErrorState } from "@/components/ui/state";
 
 function toBase64(bytes: Uint8Array): string {
   let bin = "";
@@ -45,7 +46,7 @@ export default function Profile() {
             Upload your CV once. It stays here and is used for every match score and tailored resume until you upload a different one.
             The local model reads it on this machine; nothing is sent anywhere. Use a Word (.docx) file so tailored resumes keep your formatting.
           </p>
-          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+          {error && <ErrorState title="Your profile could not be loaded" message={error} />}
           {data?.file && (
             <p className="mb-3 text-sm">
               Current CV: <strong>{data.file.name ?? "text only"}</strong>
@@ -53,7 +54,7 @@ export default function Profile() {
               <Badge tone={data.file.has_word_template ? "ok" : "warn"}>{data.file.has_word_template ? "Word template kept" : "No Word template"}</Badge>
             </p>
           )}
-          {data && !data.has_resume && <p className="mb-3 text-sm text-muted-foreground">No CV yet.</p>}
+          {data && !data.has_resume && <p className="mb-3 text-sm text-muted-foreground">No CV yet. Upload one below: match scores and tailored documents need it, and jobs show "Not scored" until then.</p>}
           {data?.note && <p className="mb-3 text-sm text-warning">{data.note}</p>}
           <label className="mb-1 block text-xs text-muted-foreground" htmlFor="cv-file">{data?.has_resume ? "Replace your CV (.docx or .txt)" : "Upload your CV (.docx or .txt)"}</label>
           <input id="cv-file" type="file" accept=".docx,.txt,.md" disabled={busy} className="min-h-9 w-full max-w-md cursor-pointer rounded-lg border border-border-strong bg-background text-sm text-muted-foreground file:mr-3 file:min-h-9 file:cursor-pointer file:border-0 file:border-r file:border-border-strong file:bg-muted file:px-3.5 file:text-sm file:font-medium file:text-foreground hover:file:bg-border disabled:opacity-60" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />

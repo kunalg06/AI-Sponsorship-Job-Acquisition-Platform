@@ -13,13 +13,13 @@ import { SortHeader, type SortDir } from "@/components/sort-header";
 import { SPONSOR_LEGEND, SponsorBadge, StageBadge } from "@/components/verdicts";
 import { api, ApiError, type DuplicateRef, type Extraction, type ImportReport, type JobRow } from "@/lib/api";
 import { PageHeader } from "@/components/ui/page-header";
+import { needsReview } from "@/lib/job-rules";
 import { useApi } from "@/lib/use-api";
 
 type SortKey = "role" | "sponsor" | "match" | "stage" | "added";
 const SPONSOR_RANK: Record<string, number> = { confirmed: 0, user_confirmed: 0, fuzzy_match: 1, cannot_verify: 2, skipped: 3, not_found: 4 };
 // Mirrors the backend's MATCH_THRESHOLD; the job page shows the value the backend reports.
 const MATCH_ADVISORY_LINE = 70;
-const needsReview = (j: JobRow) => j.workflow_stage === "REVIEW_REQUIRED" || (j.sponsor_status !== null && ["fuzzy_match", "cannot_verify"].includes(j.sponsor_status) && !j.sponsor_override);
 
 export default function Jobs() {
   const list = useApi(api.jobs);
@@ -110,7 +110,7 @@ export default function Jobs() {
     <Fragment key="list">
         <section aria-labelledby="all-jobs">
           <h2 id="all-jobs" className="mb-2 text-sm font-semibold">All jobs</h2>
-          <p className="mb-3 text-xs text-muted-foreground">Jobs here come only from postings you paste and digest files you import. Nothing is scraped or fetched from job boards; the link is the one you saved with the posting.</p>
+          <p className="mb-3 text-sm text-muted-foreground">Jobs here come only from postings you paste and digest files you import. Nothing is scraped or fetched from job boards; the link is the one you saved with the posting.</p>
           {reviewCount > 0 && (
             <Callout tone="warn" title={`${reviewCount} ${reviewCount === 1 ? "job needs" : "jobs need"} your review`} className="mb-3">
               The sponsor check is approximate or could not be verified, or a check needs your decision. Open the job to resolve it. Under the default order these are listed first.

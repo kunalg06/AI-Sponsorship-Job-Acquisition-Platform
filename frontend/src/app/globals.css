@@ -20,6 +20,9 @@
 }
 
 @theme inline {
+  /* Helper text is 13px, not 12: the honesty copy lives here and has to be readable. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
