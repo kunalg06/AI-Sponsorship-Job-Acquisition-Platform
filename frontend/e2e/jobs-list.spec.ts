@@ -23,7 +23,7 @@ test.describe("Jobs list", () => {
     await expect(matchHeader).toHaveAttribute("aria-sort", "descending");
     // the seeded job with the highest score comes first
     const top = Object.values(J).reduce((a, b) => ((b.score ?? -1) > (a.score ?? -1) ? b : a));
-    await expect(page.locator("tbody tr").first().getByRole("link")).toHaveText(top.title);
+    await expect(page.locator("tbody tr").first().getByRole("link").first()).toHaveText(top.title);
     await matchHeader.getByRole("button").click();
     await expect(matchHeader).toHaveAttribute("aria-sort", "ascending");
   });

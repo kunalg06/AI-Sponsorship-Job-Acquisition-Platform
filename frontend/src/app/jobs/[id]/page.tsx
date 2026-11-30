@@ -98,6 +98,9 @@ export default function JobPage() {
   const j: JobDetail = data;
   const x = j.extracted;
   const waiting = scoring && !gaveUp;
+  // While the callout is up, the override lives inside it, next to its reason; otherwise it is its own card.
+  const reviewOpen = !waiting && j.unresolved.length > 0;
+  const decided = j.applied_status === "applied" || j.applied_status === "discarded";
   // Guidance only, derived from what is already on the page; it never claims eligibility.
   const nextStep = waiting
     ? null
@@ -147,7 +150,7 @@ export default function JobPage() {
         <Callout tone="warn" title="Needs your review" className="mb-4">
           <ul className="list-disc space-y-1 pl-5">{j.unresolved.map((u) => <li key={u}>{u}</li>)}</ul>
           {showsOverride(j.sponsor_override, j.sponsor.status) && (
-            <a href="#sponsor-override" className="mt-2 inline-flex min-h-9 items-center text-primary underline pointer-coarse:min-h-11">Go to the sponsorship override</a>
+            <SponsorOverrideCard inline jobId={j.id} current={j.sponsor_override} registerStatus={j.sponsor.status} onChange={reload} />
           )}
         </Callout>
       )}
@@ -180,10 +183,16 @@ export default function JobPage() {
           </Card>
         </div>
 
-        <DocumentsCard jobId={j.id} onChange={reload} />
-        <ApplicationActions jobId={j.id} status={j.applied_status} reviewPending={!waiting && j.unresolved.length > 0} onChange={reload} />
+        {/* Keyed, so swapping the order moves the cards instead of remounting them (the Undo message survives). */}
+        {(() => {
+          const application = <ApplicationActions key="application" jobId={j.id} status={j.applied_status} reviewPending={reviewOpen} onChange={reload} />;
+          const documents = <DocumentsCard key="documents" jobId={j.id} decided={decided} onChange={reload} />;
+          return decided ? [application, documents] : [documents, application];
+        })()}
 
-        <SponsorOverrideCard jobId={j.id} current={j.sponsor_override} registerStatus={j.sponsor.status} onChange={reload} />
+        {!(reviewOpen && showsOverride(j.sponsor_override, j.sponsor.status)) && (
+          <SponsorOverrideCard jobId={j.id} current={j.sponsor_override} registerStatus={j.sponsor.status} onChange={reload} />
+        )}
 
         <Card>
           <CardTitle>Extracted from the posting</CardTitle>

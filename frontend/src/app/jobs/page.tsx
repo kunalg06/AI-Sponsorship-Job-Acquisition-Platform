@@ -110,7 +110,7 @@ export default function Jobs() {
     <Fragment key="list">
         <section aria-labelledby="all-jobs">
           <h2 id="all-jobs" className="mb-2 text-sm font-semibold">All jobs</h2>
-          <p className="mb-3 text-sm text-muted-foreground">Jobs here come only from postings you paste and digest files you import. Nothing is scraped or fetched from job boards; the link is the one you saved with the posting.</p>
+          <p className="mb-3 text-sm text-muted-foreground">Jobs here come only from postings you paste and digests you import; nothing is scraped or fetched.</p>
           {reviewCount > 0 && (
             <Callout tone="warn" title={`${reviewCount} ${reviewCount === 1 ? "job needs" : "jobs need"} your review`} className="mb-3">
               The sponsor check is approximate or could not be verified, or a check needs your decision. Open the job to resolve it. Under the default order these are listed first.
@@ -153,6 +153,7 @@ export default function Jobs() {
                         <SortHeader label="Match" active={sort.key === "match"} dir={sort.dir} onSort={() => toggleSort("match")} />
                         <SortHeader label="Stage" active={sort.key === "stage"} dir={sort.dir} onSort={() => toggleSort("stage")} />
                         <SortHeader label="Added" active={sort.key === "added"} dir={sort.dir} onSort={() => toggleSort("added")} />
+                        <th scope="col" className="w-16"><span className="sr-only">Open the job</span></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -177,11 +178,12 @@ export default function Jobs() {
                               </td>
                               <td className="py-2 pr-3"><StageBadge stage={j.workflow_stage} /></td>
                               <td className="py-2 text-xs text-muted-foreground">{new Date(j.created_at).toLocaleDateString("en-GB")}</td>
+                              <td className="py-2 text-right"><Link className="inline-flex min-h-9 items-center px-2 text-sm text-primary underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`} aria-label="Open job">Open</Link></td>
                             </tr>
                             {isOpen && (
                               <tr id={`job-detail-${j.id}`} className="bg-muted/40">
                                 <td />
-                                <td colSpan={5} className="pb-3 pr-3 pt-2">
+                                <td colSpan={6} className="pb-3 pr-3 pt-2">
                                   <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
                                     <div className="flex gap-2"><dt className="text-muted-foreground">Salary:</dt><dd>{j.salary_raw ?? "Not stated in the posting"}</dd></div>
                                     <div className="flex gap-2"><dt className="text-muted-foreground">Source:</dt><dd>{sourceLabel(j.source)}</dd></div>

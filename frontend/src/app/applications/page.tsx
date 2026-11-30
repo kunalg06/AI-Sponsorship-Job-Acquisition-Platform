@@ -8,6 +8,7 @@ import { RecentlyApplied } from "@/components/recent-applied";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 import { PageHeader } from "@/components/ui/page-header";
+import { EmptyState, ErrorState } from "@/components/ui/state";
 
 export default function Applications() {
   const apps = useApi(api.applications);
@@ -32,9 +33,9 @@ export default function Applications() {
         {apps.data && apps.data.length > 30 && <p className="text-sm text-muted-foreground">Showing the 30 most recent of {apps.data.length} applications.</p>}
         <Card>
           <CardTitle>Follow-ups due (day 3, 7, 14)</CardTitle>
-          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-          {due.error && <p role="alert" className="text-sm text-danger">{due.error}</p>}
-          {due.data && due.data.length === 0 && <p className="text-sm text-muted-foreground">Nothing due. Reminders appear here only; nothing is ever sent for you.</p>}
+          {error && <ErrorState title="That follow-up could not be saved" message={error} />}
+          {due.error && <ErrorState title="Follow-ups could not be loaded" message={due.error} />}
+          {due.data && due.data.length === 0 && <EmptyState>Nothing due. Reminders appear here only; nothing is ever sent for you.</EmptyState>}
           <ul className="space-y-2">
             {due.data?.map((r) => (
               <li key={r.job_id} className="flex items-center justify-between gap-3 text-sm">

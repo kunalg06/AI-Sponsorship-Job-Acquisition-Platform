@@ -205,7 +205,7 @@ Soft and approachable: hairline borders, generous corners, plain verbs.
 - **Ghost:** transparent, Pencil Grey text, fills on hover; for low-priority actions like Refresh and Cancel.
 - **Danger:** transparent with a Flag Red outline and text; Discard.
 - **Hover / Focus:** colour, border and opacity transitions up to 150 ms; focus shows a 2 px Signal Blue outline offset by 2 px.
-- **Guarded actions:** "I applied" and "Discard" ask for an inline confirmation before acting, and either can be undone afterwards with a ghost "Undo" button. While a job's sponsor result is unresolved, "I applied" drops to secondary so "Generate" stays the one primary action.
+- **Guarded actions:** "I applied" and "Discard" ask for an inline confirmation before acting, and either can be undone afterwards with a ghost "Undo" button. While a job's sponsor result is unresolved, "I applied" drops to secondary so "Generate" stays the one primary action; once a job is applied or discarded, "Generate" drops to secondary and the Application card leads. The sponsorship override sits inside the "Needs your review" callout while it is open, next to its reason.
 
 ### Cards / Containers
 - **Corner style:** 10 px. **Background:** Ledger Slate. **Border:** 1 px Hairline. **Padding:** 20 px; 16 px for the compact System card.

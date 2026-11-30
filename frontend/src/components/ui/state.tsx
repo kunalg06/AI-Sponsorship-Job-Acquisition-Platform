@@ -14,3 +14,17 @@ export function ErrorState({ title, message, href, linkLabel }: { title: string;
     </div>
   );
 }
+
+/** Nothing here yet: one plain sentence and, when there is one, the next step. */
+export function EmptyState({ children, href, linkLabel }: { children: React.ReactNode; href?: string; linkLabel?: string }) {
+  return (
+    <div className="text-sm text-muted-foreground">
+      <p>{children}</p>
+      {href && (
+        <Link href={href} className="mt-1 inline-flex min-h-9 items-center text-primary underline pointer-coarse:min-h-11">
+          {linkLabel ?? "Continue"}
+        </Link>
+      )}
+    </div>
+  );
+}

@@ -20,7 +20,7 @@ function errText(e: unknown) {
   return e instanceof ApiError ? `${e.message}${e.retryable ? " You can retry." : ""}` : "Unexpected error";
 }
 
-export function DocumentsCard({ jobId, onChange }: { jobId: number; onChange: () => void }) {
+export function DocumentsCard({ jobId, decided = false, onChange }: { jobId: number; decided?: boolean; onChange: () => void }) {
   const history = useApi(useCallback(() => api.docHistory(jobId), [jobId]));
   const [result, setResult] = useState<GenResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,7 +44,7 @@ export function DocumentsCard({ jobId, onChange }: { jobId: number; onChange: ()
     <Card>
       <CardTitle>Documents</CardTitle>
       <div className="flex flex-wrap gap-3">
-        <Button variant="primary" onClick={() => generate(false)} disabled={busy}>{busy ? "Generating... (usually under a minute)" : "Generate resume and cover letter"}</Button>
+        <Button variant={decided ? "secondary" : "primary"} onClick={() => generate(false)} disabled={busy}>{busy ? "Generating... (usually under a minute)" : "Generate resume and cover letter"}</Button>
         {result && <Button onClick={() => generate(true)} disabled={busy}>Regenerate (new version)</Button>}
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
@@ -67,7 +67,7 @@ export function DocumentsCard({ jobId, onChange }: { jobId: number; onChange: ()
                 <td className="py-1.5">{KIND[d.kind] ?? d.kind}</td>
                 <td>{new Date(d.created_at).toLocaleString("en-GB")}</td>
                 <td className="text-muted-foreground">{d.model}</td>
-                <td><a className="text-primary underline" href={`/api/documents/${d.id}/download`} aria-label={`Download ${KIND[d.kind] ?? d.kind}`}>Download</a></td>
+                <td><a className="inline-flex min-h-9 items-center text-primary underline pointer-coarse:min-h-11" href={`/api/documents/${d.id}/download`} aria-label={`Download ${KIND[d.kind] ?? d.kind}`}>Download</a></td>
               </tr>
             ))}
           </tbody>
@@ -197,11 +197,14 @@ export function SponsorOverrideCard({
   current,
   registerStatus,
   onChange,
+  inline = false,
 }: {
   jobId: number;
   current: { kind: string; note: string | null } | null;
   registerStatus: string | null;
   onChange: () => void;
+  /** Rendered inside the "Needs your review" callout instead of as its own card. */
+  inline?: boolean;
 }) {
   const [note, setNote] = useState(current?.note ?? "");
   const [busy, setBusy] = useState(false);
@@ -222,11 +225,12 @@ export function SponsorOverrideCard({
     }
   }
 
-  return (
-    <Card id="sponsor-override" className="scroll-mt-4">
-      <CardTitle>Sponsorship override</CardTitle>
-      <p className="mb-3 text-sm text-muted-foreground">
-        The register could not confirm this employer. If you have checked it yourself, or the role is outside the UK, record that here.
+  const body = (
+    <>
+      <p className={inline ? "mb-3 text-sm" : "mb-3 text-sm text-muted-foreground"}>
+        {inline
+          ? "If you have checked this employer yourself, or the role is outside the UK, record it here."
+          : "The register could not confirm this employer. If you have checked it yourself, or the role is outside the UK, record that here."}{" "}
         "UK register not applicable" is for a role in another country or one that needs no sponsorship. This only changes how the job is labelled; it never stops you generating documents or applying.
       </p>
       <Field id="override-note" label={'Note (optional, e.g. "confirmed by HR email" or "role is in Germany")'}>
@@ -238,6 +242,14 @@ export function SponsorOverrideCard({
         {current && <Button variant="ghost" onClick={() => apply("clear")} disabled={busy}>Clear my override</Button>}
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+    </>
+  );
+
+  if (inline) return <div id="sponsor-override" className="mt-3 scroll-mt-4 border-t border-border pt-3">{body}</div>;
+  return (
+    <Card id="sponsor-override" className="scroll-mt-4">
+      <CardTitle>Sponsorship override</CardTitle>
+      {body}
     </Card>
   );
 }
