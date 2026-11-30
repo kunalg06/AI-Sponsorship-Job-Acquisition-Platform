@@ -163,6 +163,7 @@ A near-black navy canvas with one cool blue accent and three status hues used sp
 
 ### Hierarchy
 - **Page title** (600, 24/32, tracking -0.025em): the single `h1` per page.
+- **Job title** (600, 30/36, tracking -0.025em): the `h1` on a single job page only, with a 16/24 one-sentence verdict beneath it that states what is known and unknown and never rates the job.
 - **Stat numeral** (600, 30/36, tabular figures): the four dashboard numbers; amber when above zero on an attention stat.
 - **Section title** (600, 14/20): card and section headings.
 - **Body** (400, 14/20): reading and control text. Paragraphs are capped at 64 characters and wrap with balanced line breaks.
@@ -204,7 +205,7 @@ Soft and approachable: hairline borders, generous corners, plain verbs.
 - **Ghost:** transparent, Pencil Grey text, fills on hover; for low-priority actions like Refresh and Cancel.
 - **Danger:** transparent with a Flag Red outline and text; Discard.
 - **Hover / Focus:** colour, border and opacity transitions up to 150 ms; focus shows a 2 px Signal Blue outline offset by 2 px.
-- **Guarded actions:** "I applied" and "Discard" ask for an inline confirmation before acting.
+- **Guarded actions:** "I applied" and "Discard" ask for an inline confirmation before acting, and either can be undone afterwards with a ghost "Undo" button. While a job's sponsor result is unresolved, "I applied" drops to secondary so "Generate" stays the one primary action.
 
 ### Cards / Containers
 - **Corner style:** 10 px. **Background:** Ledger Slate. **Border:** 1 px Hairline. **Padding:** 20 px; 16 px for the compact System card.

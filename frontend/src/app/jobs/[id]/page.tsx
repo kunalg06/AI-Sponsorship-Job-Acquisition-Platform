@@ -7,12 +7,32 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Card, CardTitle } from "@/components/ui/card";
-import { ApplicationActions, DocumentsCard, OutreachCard, SponsorOverrideCard } from "@/components/job-actions";
+import { ApplicationActions, DocumentsCard, OutreachCard, SponsorOverrideCard, showsOverride } from "@/components/job-actions";
 import { ErrorState } from "@/components/ui/state";
 import { PostingLink, sourceLabel } from "@/components/source";
 import { SponsorBadge, StageBadge } from "@/components/verdicts";
 import { api, type JobDetail } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
+
+const SPONSOR_SENTENCE: Record<string, string> = {
+  confirmed: "The employer is on the sponsor register (a licence exists, not a promise for this role)",
+  fuzzy_match: "The employer's name only approximately matches the register",
+  cannot_verify: "The employer could not be verified",
+  not_found: "The employer is not on the sponsor register",
+  skipped: "The sponsor register was not checked for this posting",
+};
+
+/** One plain sentence from facts already on the page. It states what is known and unknown; it never rates the job or claims eligibility. */
+function verdictSentence(j: JobDetail, waiting: boolean) {
+  const sponsor = j.sponsor_override
+    ? j.sponsor_override.kind === "confirmed" ? "You confirmed that the employer sponsors" : "You set the UK register as not applicable"
+    : j.sponsor.status ? SPONSOR_SENTENCE[j.sponsor.status] ?? "The sponsor result is recorded below" : "The sponsor check has not run yet";
+  const match = j.match.score === null
+    ? waiting ? "the match is being scored" : "there is no match score"
+    : `the match is ${j.match.score}%, ${j.match.score >= j.match.threshold ? "at or above" : "below"} the ${j.match.threshold}% advisory line`;
+  const salary = j.salary.text ? `salary as stated: ${j.salary.text}` : "the posting states no salary";
+  return `${sponsor}; ${match}; ${salary}.`;
+}
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
@@ -95,7 +115,7 @@ export default function JobPage() {
       <header className="mb-5 mt-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-2xl font-semibold leading-8 tracking-tight">{x.job_title}</h1>
+            <h1 className="text-3xl font-semibold leading-9 tracking-tight">{x.job_title}</h1>
             <p className="text-sm text-muted-foreground">{x.company_name ?? "Employer not identified"}{x.location ? ` - ${x.location}` : ""}</p>
           </div>
           <Button onClick={rerun} disabled={rerunning}>{rerunning ? "Re-running..." : "Re-run checks"}</Button>
@@ -106,7 +126,8 @@ export default function JobPage() {
           <li>{j.match.score === null ? <Badge>{waiting ? "Scoring..." : "Not scored"}</Badge> : <Badge tone={j.match.score >= j.match.threshold ? "ok" : "warn"}>{j.match.score}% match</Badge>}</li>
           <li><Badge>{j.salary.text ? j.salary.text : "Salary not stated"}</Badge></li>
         </ul>
-        {nextStep && <p className="mt-3 text-sm font-medium">{nextStep}</p>}
+        <p className="mt-3 max-w-prose text-base leading-6">{verdictSentence(j, waiting)}</p>
+        {nextStep && <p className="mt-2 text-sm font-medium">{nextStep}</p>}
       </header>
       {rerunError && <p role="alert" className="mb-3 text-sm text-danger">{rerunError}</p>}
 
@@ -125,6 +146,9 @@ export default function JobPage() {
       {!waiting && j.unresolved.length > 0 && (
         <Callout tone="warn" title="Needs your review" className="mb-4">
           <ul className="list-disc space-y-1 pl-5">{j.unresolved.map((u) => <li key={u}>{u}</li>)}</ul>
+          {showsOverride(j.sponsor_override, j.sponsor.status) && (
+            <a href="#sponsor-override" className="mt-2 inline-flex min-h-9 items-center text-primary underline pointer-coarse:min-h-11">Go to the sponsorship override</a>
+          )}
         </Callout>
       )}
 
@@ -157,7 +181,7 @@ export default function JobPage() {
         </div>
 
         <DocumentsCard jobId={j.id} onChange={reload} />
-        <ApplicationActions jobId={j.id} status={j.applied_status} onChange={reload} />
+        <ApplicationActions jobId={j.id} status={j.applied_status} reviewPending={!waiting && j.unresolved.length > 0} onChange={reload} />
 
         <SponsorOverrideCard jobId={j.id} current={j.sponsor_override} registerStatus={j.sponsor.status} onChange={reload} />
 

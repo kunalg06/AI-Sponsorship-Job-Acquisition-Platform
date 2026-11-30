@@ -24,7 +24,7 @@ from typing import Optional
 
 from jobs.db import _ensure_columns
 from jobs.db import connect as connect_jobs
-from jobs.db import get_job, list_applied_jobs, mark_applied, mark_discarded
+from jobs.db import clear_application, get_job, list_applied_jobs, mark_applied, mark_discarded
 from jobs.salary_check import check_salary_threshold as _check_salary_threshold
 from jobs.sponsor_check import check_sponsor_status
 from jobs.tracker import APPLIED, DISCARDED, due_milestone
@@ -170,6 +170,47 @@ def track_application(job_id: int, action: str, *, jobs_db: str = DEFAULT_JOBS_D
             _record_audit(conn, job_id, action, previous_status, "success", None)
         except Exception:
             pass  # best-effort: a logging failure must not mask a successful return
+        return updated
+    finally:
+        conn.close()
+
+
+UNDO = "undo"
+
+
+def undo_application(job_id: int, *, jobs_db: str = DEFAULT_JOBS_DB) -> dict:
+    """Take back an Applied or Discarded decision made in the app, with the same audit row as the
+    original action. Used by the local web app only: it is not registered as an MCP tool, and
+    `track_application` still accepts only `applied` and `discarded`."""
+    conn = connect_jobs(jobs_db)
+    try:
+        conn.execute("PRAGMA busy_timeout = 5000")
+        try:
+            _ensure_audit_table(conn)
+        except Exception:
+            pass
+        job = get_job(conn, job_id)
+        if job is None:
+            error = f"no job with id {job_id}"
+            try:
+                _record_audit(conn, job_id, UNDO, None, "error", error)
+            except Exception:
+                pass
+            raise ValueError(error)
+        previous_status = job["applied_status"]
+        try:
+            clear_application(conn, job_id)
+        except Exception as exc:
+            try:
+                _record_audit(conn, job_id, UNDO, previous_status, "error", f"{type(exc).__name__}: {exc}")
+            except Exception:
+                pass
+            raise
+        updated = dict(get_job(conn, job_id))
+        try:
+            _record_audit(conn, job_id, UNDO, previous_status, "success", None)
+        except Exception:
+            pass
         return updated
     finally:
         conn.close()

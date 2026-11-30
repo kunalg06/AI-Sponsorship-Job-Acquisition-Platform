@@ -430,9 +430,30 @@ def list_outreach(settings: Settings, job_id: int) -> list[dict]:
 # --------------------------------------------------------------------------- tracking and reminders
 
 
+def _stage_after_undo(conn, job_id: int) -> str:
+    """Where a job sits once its Applied/Discarded decision is taken back: derived from what it has,
+    never remembered. Generated documents mean DOCUMENTS_GENERATED; otherwise the job is back to
+    waiting for review, flagged REVIEW_REQUIRED while a field still needs the user."""
+    from services.jobs import READY_FOR_USER_REVIEW, REVIEW_REQUIRED, unresolved_fields
+
+    if conn.execute("SELECT 1 FROM generated_documents WHERE job_id = ? LIMIT 1", (job_id,)).fetchone():
+        return DOCUMENTS_GENERATED
+    return REVIEW_REQUIRED if unresolved_fields(get_job(conn, job_id)) else READY_FOR_USER_REVIEW
+
+
 def set_application_status(settings: Settings, job_id: int, action: str) -> dict:
-    """Applied / Discarded through the same audited function MCP uses; records the stage too."""
+    """Applied / Discarded through the same audited function MCP uses; records the stage too.
+    `undo` (web app only) takes either decision back and restores a derived stage."""
     from services import core
+
+    if action == "undo":
+        row = core.undo_application(settings, job_id)
+        conn = _conn(settings)
+        try:
+            set_pipeline_fields(conn, job_id, workflow_stage=_stage_after_undo(conn, job_id))
+        finally:
+            conn.close()
+        return row
 
     row = core.track_application(settings, job_id, action)
     conn = connect_jobs(settings.jobs_db)

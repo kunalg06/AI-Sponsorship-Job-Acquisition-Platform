@@ -84,6 +84,11 @@ def track_application(settings: Settings, job_id: int, action: str) -> dict:
     return tools.track_application(job_id, action, jobs_db=str(settings.jobs_db))
 
 
+def undo_application(settings: Settings, job_id: int) -> dict:
+    """Raises ValueError for an unknown job id."""
+    return tools.undo_application(job_id, jobs_db=str(settings.jobs_db))
+
+
 def get_roadmap(settings: Settings) -> dict:
     conn = roadmap_db.connect(settings.roadmap_db)
     try:

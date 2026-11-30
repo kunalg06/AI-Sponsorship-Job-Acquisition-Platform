@@ -209,6 +209,10 @@
       "helper": {
         "displayName": "Helper",
         "purpose": "Hints and captions; 13px is the floor."
+      },
+      "job-title": {
+        "displayName": "Job title",
+        "purpose": "The h1 on a single job page only."
       }
     },
     "shadows": [],

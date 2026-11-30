@@ -24,7 +24,16 @@ test.describe("Application tracking", () => {
     await expect(page.getByText("Status:").locator("..").getByText("Discarded", { exact: true })).toBeVisible();
   });
 
-  test("a follow-up that is due after 5 days is listed and completing it removes it", async ({ page }) => {
+  test("Undo takes a discard back and the job is undecided again", async ({ page, openJob }) => {
+    await openJob(J.discard.title);
+    await expect(page.getByText("Status:").locator("..").getByText("Discarded", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Undo discard" }).click();
+    await expect(page.getByText("Status:").locator("..").getByText("Not applied yet", { exact: true })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Undone" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo discard" })).toHaveCount(0);
+  });
+
+    test("a follow-up that is due after 5 days is listed and completing it removes it", async ({ page }) => {
     await page.goto("/applications");
     const due = page.getByRole("listitem").filter({ hasText: J.followup.title }).filter({ hasText: "Day 3 follow-up" });
     await expect(due).toHaveCount(1);

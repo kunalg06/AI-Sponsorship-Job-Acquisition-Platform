@@ -78,7 +78,7 @@ class ReminderIn(BaseModel):
 
 
 class ApplicationActionIn(BaseModel):
-    action: Literal["applied", "discarded"]
+    action: Literal["applied", "discarded", "undo"]
 
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:

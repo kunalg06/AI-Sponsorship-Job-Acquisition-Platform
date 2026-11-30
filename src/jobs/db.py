@@ -525,6 +525,21 @@ def mark_applied(conn: sqlite3.Connection, job_id: int) -> None:
         )
 
 
+def clear_application(conn: sqlite3.Connection, job_id: int) -> None:
+    """Take back an Applied or Discarded decision: the job is undecided again and its follow-up
+    reminders are removed. Nothing else on the row (sponsor, salary, match, documents) is touched."""
+    with conn:
+        conn.execute(
+            """
+            UPDATE jobs
+            SET applied_status = NULL, applied_at = NULL,
+                reminder_3_sent_at = NULL, reminder_7_sent_at = NULL, reminder_14_sent_at = NULL
+            WHERE id = ?
+            """,
+            (job_id,),
+        )
+
+
 def mark_discarded(conn: sqlite3.Connection, job_id: int) -> None:
     with conn:
         conn.execute("UPDATE jobs SET applied_status = 'discarded' WHERE id = ?", (job_id,))

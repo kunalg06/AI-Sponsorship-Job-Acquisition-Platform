@@ -157,7 +157,7 @@ export const api = {
   draftOutreach: (id: number, body: { channel: string; contact_name: string; contact_title?: string | null; purpose?: string | null }) =>
     post<OutreachMsg>(`/jobs/${id}/outreach`, body),
   outreach: (id: number) => get<OutreachMsg[]>(`/jobs/${id}/outreach`),
-  setApplication: (id: number, action: "applied" | "discarded") => post<{ applied_status: string }>(`/applications/${id}/action`, { action }),
+  setApplication: (id: number, action: "applied" | "discarded" | "undo") => post<{ applied_status: string }>(`/applications/${id}/action`, { action }),
   applications: () => get<Application[]>("/applications"),
   reminders: () => get<Reminder[]>("/reminders"),
   completeReminder: (id: number, milestone: number) => post<{ changed: boolean }>(`/applications/${id}/reminders/complete`, { milestone }),

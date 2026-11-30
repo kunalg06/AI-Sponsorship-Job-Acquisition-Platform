@@ -130,19 +130,23 @@ export function OutreachCard({ jobId, bare = false }: { jobId: number; bare?: bo
   );
 }
 
-export function ApplicationActions({ jobId, status, onChange }: { jobId: number; status: string | null; onChange: () => void }) {
+export function ApplicationActions({ jobId, status, reviewPending = false, onChange }: { jobId: number; status: string | null; reviewPending?: boolean; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"applied" | "discarded" | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  async function act(action: "applied" | "discarded") {
+  async function act(action: "applied" | "discarded" | "undo") {
     setBusy(true);
     setError(null);
     setDone(null);
     try {
       await api.setApplication(jobId, action);
       setConfirm(null);
-      setDone(action === "applied" ? "Recorded as applied. Day 3, 7 and 14 follow-up reminders have started." : "Marked as discarded. It stays in your records.");
+      setDone(
+        action === "applied" ? "Recorded as applied. Day 3, 7 and 14 follow-up reminders have started."
+          : action === "discarded" ? "Marked as discarded. You can undo this."
+          : "Undone. The job is back to undecided and its follow-up reminders are removed.",
+      );
       onChange();
     } catch (e) {
       setError(errText(e));
@@ -154,13 +158,13 @@ export function ApplicationActions({ jobId, status, onChange }: { jobId: number;
     <Card>
       <CardTitle>Application</CardTitle>
       <p className="mb-3 text-sm">Status: <Badge tone={status === "applied" ? "ok" : "neutral"}>{status === "applied" ? "Applied" : status === "discarded" ? "Discarded" : "Not applied yet"}</Badge></p>
-      <p className="mb-3 text-sm text-muted-foreground">Marking applied only records it here and starts day 3, 7 and 14 follow-up reminders. Nothing is submitted for you. There is no undo yet, so mark it only once you have applied yourself.</p>
+      <p className="mb-3 text-sm text-muted-foreground">Marking applied only records it here and starts day 3, 7 and 14 follow-up reminders. Nothing is submitted for you, so mark it only once you have applied yourself. You can undo it afterwards.</p>
       {confirm ? (
         <div role="group" aria-label={confirm === "applied" ? "Confirm applied" : "Confirm discard"} className="flex flex-wrap items-center gap-3">
           <span className="text-sm">
             {confirm === "applied"
-              ? "Mark this job as applied? This starts follow-up reminders and cannot be undone from here."
-              : "Discard this job? It is marked discarded and cannot be un-discarded from here."}
+              ? "Mark this job as applied? This starts follow-up reminders. You can undo it afterwards."
+              : "Discard this job? It is marked discarded. You can undo it afterwards."}
           </span>
           <Button variant={confirm === "applied" ? "primary" : "danger"} onClick={() => act(confirm)} disabled={busy}>
             {confirm === "applied" ? "Yes, I applied" : "Yes, discard"}
@@ -168,9 +172,13 @@ export function ApplicationActions({ jobId, status, onChange }: { jobId: number;
           <Button variant="ghost" onClick={() => setConfirm(null)} disabled={busy}>Not yet</Button>
         </div>
       ) : (
-        <div className="flex gap-3">
-          <Button variant="primary" onClick={() => setConfirm("applied")} disabled={busy || status === "applied"}>I applied</Button>
+        <div className="flex flex-wrap gap-3">
+          {/* While the sponsor result is unresolved, Generate stays the one primary action on the page. */}
+          <Button variant={reviewPending ? "secondary" : "primary"} onClick={() => setConfirm("applied")} disabled={busy || status === "applied"}>I applied</Button>
           <Button variant="danger" onClick={() => setConfirm("discarded")} disabled={busy || status === "discarded"}>Discard</Button>
+          {(status === "applied" || status === "discarded") && (
+            <Button variant="ghost" onClick={() => act("undo")} disabled={busy}>Undo {status === "applied" ? "applied" : "discard"}</Button>
+          )}
         </div>
       )}
       {done && <p role="status" className="mt-3 text-sm text-success">{done}</p>}
@@ -180,6 +188,9 @@ export function ApplicationActions({ jobId, status, onChange }: { jobId: number;
 }
 
 const NEEDS_OVERRIDE = new Set([null, "not_found", "cannot_verify", "fuzzy_match", "skipped"]);
+
+/** The override card shows when you already set one, or when the register could not confirm the employer. */
+export const showsOverride = (current: unknown, registerStatus: string | null) => !!current || NEEDS_OVERRIDE.has(registerStatus);
 
 export function SponsorOverrideCard({
   jobId,
@@ -212,7 +223,7 @@ export function SponsorOverrideCard({
   }
 
   return (
-    <Card>
+    <Card id="sponsor-override" className="scroll-mt-4">
       <CardTitle>Sponsorship override</CardTitle>
       <p className="mb-3 text-sm text-muted-foreground">
         The register could not confirm this employer. If you have checked it yourself, or the role is outside the UK, record that here.

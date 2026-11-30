@@ -238,6 +238,65 @@ def test_applied_records_stage_and_discard_replaces_it(settings, job_id):
     conn.close()
 
 
+def _row(settings, job_id):
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        return dict(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone())
+    finally:
+        conn.close()
+
+
+def test_undo_takes_back_applied_and_removes_its_reminders(settings, job_id):
+    _apply_days_ago(settings, job_id, 4)
+    assert docs.list_reminders(settings)  # day 3 follow-up is due
+    out = docs.set_application_status(settings, job_id, "undo")
+    row = _row(settings, job_id)
+    assert out["applied_status"] is None and row["applied_status"] is None and row["applied_at"] is None
+    assert docs.list_reminders(settings) == []
+    assert row["workflow_stage"] != "APPLIED"
+
+
+def test_undo_takes_back_a_discard(settings, job_id):
+    docs.set_application_status(settings, job_id, "discarded")
+    docs.set_application_status(settings, job_id, "undo")
+    row = _row(settings, job_id)
+    assert row["applied_status"] is None and row["workflow_stage"] != "DISCARDED"
+
+
+def test_undo_restores_documents_stage_when_documents_exist(settings, job_id):
+    docs.generate_documents(settings, job_id, provider=FakeProvider())
+    docs.set_application_status(settings, job_id, "applied")
+    docs.set_application_status(settings, job_id, "undo")
+    assert _row(settings, job_id)["workflow_stage"] == "DOCUMENTS_GENERATED"
+
+
+def test_undo_is_audited_and_unknown_job_is_rejected(settings, job_id):
+    docs.set_application_status(settings, job_id, "applied")
+    docs.set_application_status(settings, job_id, "undo")
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        rows = conn.execute("SELECT action, previous_status, result FROM mcp_audit_log ORDER BY id").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(r) for r in rows] == [("applied", None, "success"), ("undo", "applied", "success")]
+    with pytest.raises(ValueError):
+        docs.set_application_status(settings, 9999, "undo")
+
+
+def test_undo_is_not_an_mcp_action(settings, job_id):
+    from mcp_server import tools
+
+    with pytest.raises(ValueError):
+        tools.track_application(job_id, "undo", jobs_db=str(settings.jobs_db))
+
+
+def test_api_accepts_undo(settings, job_id):
+    client = TestClient(create_app(settings))
+    assert client.post(f"/api/applications/{job_id}/action", json={"action": "applied"}).status_code == 200
+    res = client.post(f"/api/applications/{job_id}/action", json={"action": "undo"})
+    assert res.status_code == 200 and res.json()["applied_status"] is None
+
+
 def test_reminders_surface_at_day_3_7_14_and_are_not_duplicated(settings, job_id):
     docs.set_application_status(settings, job_id, "applied")
     assert docs.list_reminders(settings) == []  # day 0
