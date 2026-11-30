@@ -5,6 +5,8 @@ import type { NextConfig } from "next";
 const API_ORIGIN = process.env.API_ORIGIN ?? "http://127.0.0.1:8000";
 
 const config: NextConfig = {
+  // The browser tests build into their own folder so they never overwrite the app's `.next`.
+  distDir: process.env.NEXT_DIST_DIR ?? ".next",
   // Model calls (CV reading, document generation) can take minutes; the proxy's default timeout
   // would drop the connection with "socket hang up" while the API is still working.
   experimental: { proxyTimeout: 15 * 60 * 1000 },

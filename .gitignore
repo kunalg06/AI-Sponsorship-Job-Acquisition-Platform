@@ -48,3 +48,9 @@ backups/
 
 # Tailored resumes, cover letters and company details (personal content)
 data/tailored cv/
+.e2e-data/
+
+# Browser tests
+frontend/.next-e2e/
+frontend/test-results/
+frontend/playwright-report/

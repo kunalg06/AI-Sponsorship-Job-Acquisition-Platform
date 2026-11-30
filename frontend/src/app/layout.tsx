@@ -3,7 +3,7 @@ import "./globals.css";
 import { Nav } from "@/components/nav";
 
 export const metadata: Metadata = {
-  title: "Sponsorship Job Platform",
+  title: { default: "Sponsorship Job Platform", template: "%s - Sponsorship Jobs" },
   description: "Local-first UK visa-sponsorship job workflow",
 };
 

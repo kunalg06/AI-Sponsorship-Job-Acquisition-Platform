@@ -1,6 +1,10 @@
+import type { Metadata } from "next";
 import { HealthCard, LlmCard } from "@/components/status";
 import { RecentlyApplied } from "@/components/recent-applied";
 import { PageHeader } from "@/components/ui/page-header";
+
+// The root layout's title template only applies to child segments, so spell the dashboard title out.
+export const metadata: Metadata = { title: { absolute: "Dashboard - Sponsorship Jobs" } };
 
 export default function Dashboard() {
   return (

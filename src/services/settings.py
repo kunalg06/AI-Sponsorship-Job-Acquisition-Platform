@@ -24,7 +24,9 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        data = _PROJECT_ROOT / "data"
+        # APP_DATA_DIR points every store at another folder (used by the browser tests so they never
+        # touch your real data); unset means the project's own `data/`.
+        data = Path(os.environ["APP_DATA_DIR"]) if os.environ.get("APP_DATA_DIR") else _PROJECT_ROOT / "data"
         generated = os.environ.get("GENERATED_CV_DIR")
         return cls(
             sponsors_db=data / "sponsors.db",
@@ -32,7 +34,7 @@ class Settings:
             profile_db=data / "profile.db",
             roadmap_db=data / "roadmap.db",
             generated_dir=Path(generated) if generated else data / "tailored cv",
-            resume_dir=Path(os.environ.get("RESUME_DIR") or _PROJECT_ROOT / "cv" / "my-resume"),
+            resume_dir=Path(os.environ.get("RESUME_DIR") or (data / "my-resume" if os.environ.get("APP_DATA_DIR") else _PROJECT_ROOT / "cv" / "my-resume")),
         )
 
     @classmethod
