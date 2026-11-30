@@ -1,142 +1,144 @@
 ---
 project_name: 'AI Sponsorship Job Acquisition Platform'
 user_name: 'Owner'
-date: '2026-07-11'
-sections_completed: ['technology_stack', 'language_specific_rules', 'framework_specific_rules', 'testing_rules', 'code_quality_style_rules', 'development_workflow_rules', 'critical_dont_miss_rules']
+date: '2026-11-30'
+sections_completed: ['technology_stack', 'language_rules', 'framework_rules', 'testing_rules', 'quality_rules', 'workflow_rules', 'anti_patterns']
 status: 'complete'
-rule_count: 27
+rule_count: 63
 optimized_for_llm: true
-mcp_note_added: true
-existing_patterns_found: 24
+basis: 'SPEC.md (architecture, Appendix B precedence) + code inspection on master @ 37cd687 (471 tests passing)'
 ---
 
 # Project Context for AI Agents
 
-_This file contains critical rules and patterns that AI agents must follow when implementing code in this project. Focus on unobvious details that agents might otherwise miss._
+_This file contains critical rules and patterns that AI agents must follow when implementing code in this project. Focus on unobvious details that agents might otherwise miss. `SPEC.md` governs architecture and scope; this file records what the code actually does._
 
 ---
 
 ## Technology Stack & Versions
 
-**Core Technologies:**
-- Python ≥3.10, `uv` package manager (uv.lock committed), hatchling build backend
-- Streamlit (UI layer, `st.navigation`/`st.Page` routing)
-- `google-genai` (Gemini) — model `"gemini-3.5-flash"` hardcoded **identically in 3 files** (`jobs/extract.py`, `jobs/tailor.py`, `jobs/outreach.py`), no shared constant. **Rule: grep all 3 before bumping the model version — a partial bump silently splits the pipeline across two model versions.**
-- Raw `sqlite3` (no ORM) — 4 independent DB files under `data/`: `sponsors.db`, `jobs.db`, `profile.db`, `roadmap.db`
+Local-first, single-user modular monolith on Windows (SPEC §7.1). Everything binds to 127.0.0.1.
 
-**Key Dependencies:**
-- `pydantic>=2.0` (unbounded) — used for LLM response schemas via `.model_json_schema()` at all 3 Gemini call sites. **Rule: pydantic minor version bumps can change generated schema shape — retest all 3 LLM call sites after any bump, not just run the test suite.**
-- `python-dotenv` — loads `.env` at both `app.py` and CLI entry points. Only `GEMINI_API_KEY` is currently read; **no `.env.example` exists**, so a new env var has no discoverable place to be documented — update this file's rules, not just `.env`, when adding one.
-- `python-docx` — resume/cover-letter generation (`docx_tailor.py`)
-- `mcp>=1.28.1` — MCP SDK (`FastMCP`), used only by `mcp_server/server.py`
-- `pytest>=8.0` (dev-only dependency)
-- **No ruff/black/mypy configured** — there is no automated gate. An agent must actually run the test suite to call something done; nothing else will catch a mistake before it ships.
+**Backend** (Python >=3.10, `uv` + hatchling, `uv.lock` committed; dev machine runs 3.13/3.14)
+- FastAPI >=0.162.5 + `uvicorn[standard]`, `httpx`, `pydantic>=2` (LLM response schemas via `.model_json_schema()`), `python-docx`, `python-dotenv`, `truststore`.
+- Raw `sqlite3`, no ORM. Four independent DBs, never merged (SPEC §7.3): `sponsors.db`, `jobs.db`, `profile.db`, `roadmap.db`.
+- LibreOffice (`soffice`) is a system dependency for DOCX -> PDF only; its absence is a warning, not an error.
+- Extras: `xlsx` (`openpyxl`, needed for .xlsx digest import); `dev`: `pytest>=8`, `httpx`, `openpyxl`.
 
-**Known gap (not yet fixed, just documented):** `extract.py`/`tailor.py` have no handling for a Gemini response that fails pydantic validation — raw `ValidationError` propagates to the Streamlit UI. Only `outreach.py` has a purpose-built exception (`OutreachLengthError`) for its specific failure mode (channel length cap). Don't assume the same safety net exists in the other two.
+**LLM** - `LLMProvider` Protocol in `src/llm_provider`; `OllamaProvider` is the V1 default (SPEC §7.2). Settings via `.env`:
+`OLLAMA_MODEL` (default `qwen-job-agent:latest`), optional `OLLAMA_DOCS_MODEL` (faster model for the two document-writing calls), `OLLAMA_NUM_CTX`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_TIMEOUT_S`, `OLLAMA_DOCS_TIMEOUT_S`.
+Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extract.py` (and the old CLI tailoring command); the app never uses it.
+- **Prompt-version constants (`extract-v3`, `match-v1`, `cover-v2`, `docx-edits-v2`, `profile-v2`, ...) feed the document cache key. Bump the constant whenever you change a prompt.**
 
-**MCP integration (implemented, see `src/mcp_server/`):** exposes the pipeline as four MCP tools — `check_sponsor`, `check_salary_threshold`, `track_application`, `list_applications` — verified end-to-end against a real MCP client (Claude Desktop, and a direct stdio protocol round-trip). Registered via `%APPDATA%\Claude\claude_desktop_config.json` → `mcpServers` (see README → MCP integration for the exact snippet).
-- `src/mcp_server/tools.py` — all business logic; a thin wrapper only, zero import of the `mcp` package (stays importable/testable without the SDK). Each function owns its own DB connection lifecycle (open → `PRAGMA busy_timeout = 5000` → use → close in `finally`) — never a connection held across calls, since the MCP server is a long-running process.
-- `src/mcp_server/server.py` — the only file that imports `mcp`; thin `@mcp.tool()` registrations delegating straight to `tools.py`.
-- **Default DB paths are anchored to the project root** via `Path(__file__).resolve().parents[2]`, not CWD-relative — an MCP client spawns the server with an arbitrary working directory, and a relative default would have silently pointed every tool at a fresh, empty auto-created DB instead of erroring. Don't reintroduce a relative default here.
-- Still wrap, don't reimplement, for any future tool added here: `register/normalize.py`, `register/ingest.py`, `jobs/sponsor_check.py`, `jobs/salary_check.py`, `jobs/tracker.py`, `jobs/db.py` are all read-only references for this layer.
-- Known gap, deferred (see `_bmad-output/implementation-artifacts/deferred-work.md`): `track_application` has no audit trail (who/when/what) for its mutating calls.
+**Frontend** (`frontend/`) - Next.js ^16.4 (App Router), React ^19.3, TypeScript ^5.9 (`strict`), Tailwind ^4.3, `lucide-react`, `clsx` + `tailwind-merge`. No ESLint/Prettier. `/api/*` is proxied to FastAPI through Next rewrites (`API_ORIGIN`, default `http://127.0.0.1:8000`).
+
+**MCP** - `mcp>=1.28.1`; `src/mcp_server` keeps its four tools (SPEC §7.4): `check_sponsor`, `check_salary_threshold`, `track_application`, `list_applications`.
+
+**Quality gate** - no CI, no linter, no Python type checker. The tests are the only gate: `uv run --extra dev python -m pytest tests` (471 pass). Frontend gate: `npx tsc --noEmit` and `npm run build`; there are no frontend tests.
+
+**Run** - `.\start.ps1` (API :8000, UI :3000). Ollama is optional at startup.
 
 ## Critical Implementation Rules
 
-### Language-Specific Rules (Python)
+### Language-Specific Rules
 
-**Import/Export Patterns:**
-- `from __future__ import annotations` is universal — include it in new files too.
-- Imports are absolute module-style (`from jobs.db import ...`), not `src.`-prefixed — the package is installed editable via `uv`/hatchling. **Always run via `uv run` (e.g. `uv run streamlit run app.py`, `uv run pytest`) — a bare `python`/`streamlit` invocation may not resolve imports the same way.**
+**Python**
+- `from __future__ import annotations` in every module; imports are absolute (`from jobs.db import ...`, never `src.`-prefixed).
+- **Always run through `uv run`** (`uv run --extra dev python -m pytest tests`); bare `python` lacks FastAPI and may not resolve `src/`. Do not use `uv run --python <ver>` here: it tries to rebuild `.venv` and fails with "Access is denied" while the app runs.
+- Timestamps are `datetime.now(timezone.utc).isoformat()`; never naive `datetime.now()`.
+- Domain verdicts and stages are module-level string constants (`CONFIRMED`, `NOT_FOUND`, `SALARY_CHECKED`, `REVIEW_REQUIRED`, ...), not enums.
+- User-correctable or retryable failures raise `IntakeError(message, category=..., retryable=...)`; `src/api/app.py::_translate` maps category -> status (`invalid_input` 422, `missing_profile` 409, `llm_unavailable` 503, `missing_dependency` 501, `length_exceeded` 502, `storage` 500). New categories need an entry there.
+- LLM failures surface from the domain layer as `SystemExit`; the service layer catches it and re-raises as `IntakeError(category="llm_unavailable", retryable=True)`.
+- Every module opens with a docstring explaining **why** it exists. Snake_case; private helpers `_x`; CLI handlers `_cmd_<name>`. Match the `X | None` vs `Optional[X]` style of the file you edit.
 
-**Error Handling Patterns:**
-- Domain verdicts are module-level string constants (`CONFIRMED`, `FUZZY_MATCH`, `NOT_FOUND`, `CANNOT_VERIFY`, `USER_CONFIRMED`, `USER_FLAGGED` in `sponsor_check.py`; `APPLIED`/`DISCARDED` in `tracker.py`), not enums — match this style for new statuses.
-- `OutreachLengthError` (carrying `draft_text`/`char_count`/`limit`) is the **only** structured-exception example in the codebase so far — a useful precedent for new validation errors, not yet an established convention to enforce everywhere.
-- `datetime.now(timezone.utc).isoformat()` is the consistent timestamp pattern everywhere — never naive `datetime.now()`.
+**TypeScript**
+- `strict` is on; no `any`. Use the `@/` alias for `src/`. Pages that use hooks start with `"use client"`.
+- Backend shapes live in `frontend/src/lib/api.ts` (`JobRow`, `JobDetail`, ...). Change the type there when an API payload changes; do not redeclare shapes in components.
 
-**Naming & Typing Conventions:**
-- snake_case files/functions; private helpers prefixed `_`; CLI handlers named `_cmd_<name>`.
-- Both `X | None` (PEP 604) and `Optional[X]` (`typing`) appear in different files — match whichever style the file you're editing already uses; don't standardize across the codebase unprompted.
-- Every module opens with a docstring explaining **why** it exists, not just what it does — match that tone for new modules.
+### Framework-Specific Rules
 
-### Framework-Specific Rules (Streamlit)
+**Layering (SPEC §7.2) - do not blur it**
+- UI -> `src/api/app.py` (thin: validation, error mapping) -> `src/services/*` (workflow orchestration) -> domain modules (`jobs`, `register`, `resume`, `roadmap`). The UI never touches a DB or the model; the API holds no workflow logic; domain code never knows about HTTP. Services wrap existing domain functions; do not reimplement them.
+- New endpoint = service function + route + `api.ts` method + test. Routes live inside `create_app(settings)`.
+- `Settings.for_directory(tmp_path)` builds an isolated environment (all four DBs, resume dir, output dir); use it in every test and never construct paths by hand.
+- Each service call opens and closes its own SQLite connection (`finally: conn.close()`); never hold one across requests. WAL + `busy_timeout`; a locked DB becomes a retryable 503 `database_busy`.
+- Entry points load `.env` themselves: `src/api/__main__.py`, `jobs/cli.py`, `resume/cli.py`, `mcp_server/server.py` each call `load_dotenv()`. **A new entry point must too**, or `OLLAMA_*` settings are silently ignored.
 
-**Routing/App Structure:**
-- `app.py` is a thin router using `st.navigation`/`st.Page` over `views/intake.py`, `views/roadmap.py`, `views/jobs_list.py` — new pages register here, not as ad-hoc scripts.
+**LLM provider**
+- Call the model only through `LLMProvider.generate_structured(system, prompt, schema, prompt_version, max_tokens=None)`. Keep `max_tokens` small and explicit (cover letter 400; default 2048); an unbounded call can run for minutes.
+- Speed on this 6 GB GPU comes from generating less (one ~170-word cover letter + one targeted-rewrites call), a small prompt (posting capped at 2,500 chars), and a model that fits the GPU - not from retrying. Do not reintroduce whole-resume generation.
+- A resume rewrite longer than its original is retried once, then dropped with a warning; never apply it.
 
-**State Management:**
-- Heavy `st.session_state` usage keyed by job id (e.g. `outreach_draft_{job_id}` in `intake.py`, `list_outreach_draft_{job_id}` in `jobs_list.py` — **note the different prefixes for the same kind of draft**). An explicit `_reset_job_state()` helper pops a fixed key set — when adding new per-job session-state keys, add them to this reset list (and check which prefix(es) it actually covers) or stale state leaks across jobs.
-- `st.form(...)` + `st.form_submit_button` groups inputs; `st.rerun()` follows every mutating action.
-- **No `st.cache_data`/`st.cache_resource` anywhere** — every DB connection opens fresh per rerun. This is intentional simplicity for a single-user local-SQLite tool; don't add caching reflexively, since a cached connection can miss writes made by another view in the same session.
+**Documents**
+- Output goes to `data/tailored cv/<company>-<role>-job<id>/<hash10>/` with `company_details.md` and `job_posting.txt` beside it. Cache key = sha256 of resume text, template hash, job text, company, prompt versions and model. Every generation is a history row in `generated_documents`; downloads are restricted to the output directory.
+- Resume/cover letter are produced as `.docx` (editable) and `.pdf` (LibreOffice). `resume_ats_txt` exists only as a fallback when PDF conversion fails.
 
-**Layering:**
-- Views import CLI-layer helpers directly (e.g. `from jobs.cli import DEFAULT_GENERATED_CV_DIR, _sanitize_filename`) — CLI and UI are not decoupled behind a service layer. Reuse CLI helpers the same way rather than duplicating them in `views/`.
-
-**Environment Loading:**
-- `load_dotenv()` is called independently at 3 entry points (`app.py`, `jobs/cli.py`, `resume/cli.py`), not centralized. **Any new entry point (CLI, MCP server, etc.) must call `load_dotenv()` itself** — nothing does it automatically, and forgetting it fails silently until the first Gemini call needs `GEMINI_API_KEY`.
+**Next.js / React**
+- Data loading uses the `useApi(fn)` hook; pass a `useCallback`-stable `fn` or it reloads every render. Browser code calls only `/api/*` (same origin) through `api.ts`.
+- **Long model calls (CV read, intake, document generation) need `experimental.proxyTimeout` in `next.config.ts`** (set to 15 min); without it the proxy drops the request with "socket hang up" while the API keeps working.
+- A job at `SALARY_CHECKED` with no stage error is mid-scoring, not failed; the job page polls (3 s, gives up at 5 min). Do not show "no profile / model unavailable" for that state.
+- Shared UI lives in `components/ui` (`Button` variants, `Badge`, `Callout`, `Card`, `Field`, `PageHeader`). Use token classes (`bg-card`, `text-muted-foreground`), never raw hex; follow `DESIGN.md`, `DESIGN_TOKENS.md`, `UI_STANDARDS.md`, `COMPONENTS.md`.
 
 ### Testing Rules
 
-**Test Organization:**
-- One test file per module, name mirrors the module (`test_sponsor_check.py` ↔ `sponsor_check.py`).
-- Test names are long, behavior-descriptive sentences (e.g. `test_lapsed_override_wins_over_an_otherwise_confirmed_register_match`, `test_agency_posting_with_redacted_client_leaves_sponsor_check_name_unset`) — not generic. Match this style.
-- Comments frequently cite the real/confirmed scenario that motivated the test (e.g. a "Bending Spoons" fuzzy-match case).
-
-**Mock Usage:**
-- DB-layer tests use real SQLite via pytest's `tmp_path` fixture — no mocking there.
-- **Gemini-calling functions ARE mocked** — `unittest.mock.MagicMock` stubs `client.interactions.create.return_value`, and tests assert on `call_args` (`model`, `input`, `response_format["schema"]`), not just the parsed return value. This is what catches a broken request shape before it hits the real API — preserve the `client: Optional[genai.Client] = None` kwarg on any new Gemini-calling function so it stays testable this way.
-- Testing an *absent*/null case (e.g. redacted employer name) is treated as a first-class test, not an afterthought — matches the "never guess" design principle.
-
-**Coverage Expectations:**
-- No formal coverage threshold (`pytest-cov` isn't a dependency) — coverage is judged by "every module has a matching test file," not a numeric gate.
-- `pytest>=8.0` is the only pinned test dependency — no fixtures/plugins beyond stdlib + pytest unless you add one.
+- Run the **full** suite after every change and report the real result; do not mark work done from code reading (SPEC §12).
+- One test file per module, named for it; test names are long behaviour sentences. Cite the real scenario that motivated a test in a comment.
+- DB tests use real SQLite in `tmp_path`; never touch `data/*.db`.
+- LLM tests inject a `FakeProvider` (has `model` and `generate_structured(..., max_tokens=None)`), count `calls`, and assert request shape and schema validation. New provider-calling functions must accept `provider=` so they stay injectable.
+- `tests/test_documents_workflow.py` stubs `convert_docx_to_pdf` with an autouse fixture (`fake_pdf`) - LibreOffice is slow and optional. Override it to test the failure path.
+- Test absent/uncertain cases as first-class: redacted employer, missing salary, no profile, malformed LLM output, Ollama down, duplicate job, locked DB.
+- API tests use `fastapi.testclient.TestClient(create_app(settings))` with a `tmp_path` `Settings`; test the HTTP contract (status, `detail.category`, `retryable`), not just the service call.
+- No coverage tool or threshold; "every module has a test file" is the bar.
 
 ### Code Quality & Style Rules
 
-**Linting/Formatting:**
-- No `.ruff.toml`, `.flake8`, `black` config, or `mypy.ini` — no automated style/type gate. Consistency comes from matching existing file style by eye.
-
-**Version Control:**
-- Git repo exists, pushed to `github.com/kunalg06/AI-Sponsorship-Job-Acquisition-Platform`, public. `.gitignore` exists at the repo root and correctly excludes `.env`, `data/*.db`, `cv/`, `.venv/`, `.pytest_cache/` — verify any new secret/local-state file is covered there before committing, don't assume it already is.
-- **Default branch is `master`** (a short-lived `main` was used mid-session and has since been deleted, both locally and on the remote, after confirming it was fully merged) — don't recreate or push to `main`.
-
-**Code Organization:**
-- One package per domain area under `src/` (`register`, `jobs`, `resume`, `roadmap`), each with its own `db.py`, `cli.py`, and domain logic — new domain areas should follow the same shape.
-- `jobs/db.py`'s `_ensure_columns()` migration shim is specific to that module's evolving schema, not a pattern every new `db.py` must replicate — add it only when an existing table's columns actually need to grow later.
-- `data/*.db` files are local runtime state (see Version Control above) — never assume a specific file has particular rows; tests always build their own via `tmp_path`.
-
-**Documentation Requirements:**
-- Module-level docstrings explain design rationale ("why"), not just "what" — this is the primary internal documentation; there's no separate architecture doc or ADR log.
-- **`docs/v1-scope.md` is the de facto source of truth for product scope/design decisions** — there is no PRD or architecture.md in this repo. A second decision record — the MCP integration decisions and their full implementation/review trail — now lives in `_bmad-output/implementation-artifacts/spec-mcp-tool-wrappers.md`, a properly structured spec doc (intent, boundaries, I/O matrix, review triage log), not just conversation history.
+- No linter or formatter: match the surrounding file by eye; do not reformat unrelated code. Adding tooling is a separate, deliberate change (SPEC §12).
+- One package per domain under `src/` (`register`, `jobs`, `resume`, `roadmap`), plus `services`, `api`, `llm_provider`, `llm_errors`, `mcp_server`. New packages must be added to `[tool.hatch.build.targets.wheel] packages` in `pyproject.toml`.
+- `jobs/db.py::_ensure_columns()` is the migration shim for `jobs.db`; add new `jobs` columns there (and to `_PIPELINE_FIELDS` if the pipeline writes them). Never drop or rewrite existing data (SPEC §2.8).
+- Component files are kebab-case (`job-actions.tsx`), exports PascalCase. Status is text **plus** an icon; colour is never the only cue (SPEC NFR-05).
+- Keep the 12-column digest import, and keep imported values in `imported_*` columns (see Don't-Miss).
+- Design governance docs (`PRODUCT.md`, `DESIGN.md`, `DESIGN_TOKENS.md`, `UI_STANDARDS.md`, `COMPONENTS.md`) are maintained: update them when a token, component or standard changes.
 
 ### Development Workflow Rules
 
-**Git/Repository Rules:**
-- Single-branch workflow: commits go directly to `master`, no PR process, no branch naming convention — this is a genuine choice for a personal single-user tool, not a gap to fill in. See Code Quality & Style Rules → Version Control for the repo/branch/`.gitignore` state.
-
-**Deployment Patterns:**
-- No deployment target — runs locally only, via `uv run streamlit run app.py`. No CI/CD, no hosting config, no Dockerfile.
-
-**Durability:**
-- Code is now backed up via git/GitHub. `data/*.db` (sponsor overrides, application tracker, resume/profile history) is **intentionally gitignored** and still has exactly one copy, on this machine, with no backup/sync. Not a code change to make — just don't assume the actual data is recoverable if it's lost, only the code is.
+- Default branch `master`. Work on a feature branch, push it, open a PR with `gh pr create`, merge with a regular merge commit; do not commit to `master` directly and do not force-push.
+- Commit messages end with the `Co-Authored-By` trailer; PR bodies end with the "Generated with Claude Code" line. PR descriptions state what was verified and, explicitly, what was **not** covered.
+- **Do not commit** `frontend/tsconfig.tsbuildinfo` (tracked but regenerated by every build; `git restore` it before switching branches) or `_bmad-output/job-digests/`.
+- `.gitignore` must keep covering `.env`, `data/*.db*`, `data/tailored cv/`, `cv/`, `backups/`, `frontend/.next/`, `frontend/node_modules/`. Re-check it whenever a new local-state or secret file appears.
+- **Launcher**: `start.ps1` stops the API when the UI exits. To restart anything, stop both ports (3000, 8000) and rerun `start.ps1`; stopping only the UI leaves the app returning 500s.
+- Under Git Bash, `/tmp` resolves to `E:\tmp` (a stray folder). Use the session scratchpad for temporary files.
+- Back up the four DBs before any migration; `data/*.db` is gitignored and has exactly one copy on this machine (backups use the SQLite backup API; see `docs/LOCAL_APP.md`).
+- Phase 7 (Vercel assessment) is deferred; do not start hosting, deploy, or send private data anywhere without explicit approval (SPEC §13).
 
 ### Critical Don't-Miss Rules
 
-**Anti-Patterns to Avoid:**
-- Don't merge the 4 SQLite DBs, split a partial Gemini model-version bump across files, or assume a pydantic bump is free — see Technology Stack & Versions for specifics.
-- Don't add auto-send/auto-apply/scraping anywhere — explicit, repeated product decision in `docs/v1-scope.md`; every risky action stays a human click.
-- Don't introduce LangGraph or any agent-orchestration framework — cut from V1, confirmed absent from the codebase; linear pipeline by design.
+**Human control and scope (SPEC §3.2, §13)**
+- Nothing is applied, sent, emailed or messaged automatically. Outputs are drafts. "I applied" only records the fact and starts day 3/7/14 reminders.
+- No scraping, no URL fetching, no LinkedIn discovery. URLs are stored as references; jobs come only from pasted text or imported digests. No agent frameworks (LangGraph etc.); the workflow is a linear Python pipeline.
+- Do not add auto-send, auto-apply, a vector DB, or Firecrawl to the runtime path.
 
-**Edge Cases:**
-- Agency-redacted client names are a first-class case (`CANNOT_VERIFY`), never guessed to force a verdict.
-- A licensed sponsor is not a guarantee they'll sponsor *this* role (`LICENCE_CAVEAT`) — don't conflate "on the register" with "will sponsor you."
-- **No DB-level uniqueness on `jobs`** — pasting the same posting twice (different session, forgotten dedup) creates two independent rows, not an update or a rejected duplicate. `jobs` is insert-only by design; don't assume "one posting = one row" without checking.
+**Uncertainty (SPEC §2.5)**
+- Uncertain stays uncertain: no profile -> match score stays NULL; an unnamed or agency-redacted employer is `CANNOT_VERIFY`; never guess a client, employer, salary or date.
+- A register match means the organisation holds a licence, not that this role will be sponsored. Not legal advice; do not imply a visa outcome.
+- **Salary is copied verbatim from the posting (any currency) and left blank if absent** (owner decision, overrides SPEC FR-05 for the workflow). The SOC threshold table is no longer applied; `salary_check.py` and the MCP `check_salary_threshold` tool remain but must not be wired back into the pipeline without being asked.
+- **Sponsor override** (`confirmed` / `not_applicable`, with note and timestamp) is stored separately from the register verdict, shown next to it, survives re-runs, and never blocks applying or generating documents.
+- Imported digest values (match %, sponsor status, notes) live in `imported_*` columns and never overwrite the platform's own results.
+- Tailoring never invents skills, metrics or claims: unsupported requirements are reported as gaps. The cover letter must use the profile's own years-of-experience figure.
 
-**Security Rules:**
-- `.env` (`GEMINI_API_KEY`) and `data/*.db` are excluded via the repo's existing `.gitignore` — verify this stays true (don't accidentally `git add -f` one, and re-check `.gitignore` coverage whenever a new secret/local-state file is added).
+**Data and workflow**
+- Jobs have **no DB uniqueness**: duplicate detection is service-level (fingerprint: normalised employer with legal suffix stripped, title, location, canonical URL). A likely duplicate returns `duplicate_review` and stores nothing until the user confirms.
+- Every stage failure records stage, category, retryable and timestamp; a failed job is re-runnable (`/rerun`) and re-running recomputes all stages.
+- Uploading a CV: the local model extracts the profile **first**, and only then are the file and profile stored; a failure must leave the previous CV untouched. Re-uploading does not re-score existing jobs (Re-run checks does).
+- Never fabricate DB contents in tests or assume `data/*.db` has particular rows.
 
-**Performance Gotchas:**
-- No enrichment of all ~122k sponsor register rows upfront — lazy enrichment only for companies that actually surface a matching job, per `docs/v1-scope.md` §1.
+**Security and privacy (SPEC NFR-03)**
+- Bind only to 127.0.0.1; CORS allows local origins only. Secrets stay in `.env` (names documented in `.env.example`, no values). Do not log full resumes or secrets.
+- Render links only if the URL is `http(s)`, with `rel="noopener noreferrer"`. Validate uploads (type, size: CV max 5 MB, >=200 chars; digest .csv/.xlsx).
+- Do not read, print or send `.env` contents or CV text to any external service.
+
+**Performance**
+- Never load or enrich the ~142k-row sponsor register into an LLM; use indexed SQLite lookups only (SPEC NFR-04).
+- The model is the bottleneck: a model that spills to the CPU is several times slower. Check `ollama ps` (want ~100% GPU) before blaming the code; other GPU apps change throughput.
 
 ---
 
@@ -145,11 +147,11 @@ _This file contains critical rules and patterns that AI agents must follow when 
 **For AI Agents:**
 - Read this file before implementing any code in this repo.
 - Follow all rules exactly as documented; when in doubt, prefer the more restrictive option.
-- Update this file if a new pattern emerges that a future agent would otherwise have to rediscover.
+- Update this file when a new pattern emerges that a future agent would otherwise have to rediscover.
 
 **For Humans:**
-- Keep this file lean and focused on agent needs — not a general architecture doc.
-- Update when the technology stack changes (e.g. MCP integration lands, git repo is initialized) or a rule above is invalidated.
-- Review periodically and remove rules that become obvious or outdated.
+- Keep this file lean and focused on agent needs - not a general architecture doc (see `docs/ARCHITECTURE.md`).
+- Update when the stack changes or a rule is invalidated; review quarterly and remove rules that become obvious.
+- Precedence if sources conflict: `SPEC.md` > `docs/v1-scope.md` > this file (existing-code facts) > everything else (SPEC Appendix B).
 
-Last Updated: 2026-07-11
+Last Updated: 2026-11-30
