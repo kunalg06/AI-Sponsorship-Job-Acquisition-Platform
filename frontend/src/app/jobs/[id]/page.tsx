@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Card, CardTitle } from "@/components/ui/card";
 import { ApplicationActions, DocumentsCard, OutreachCard, SponsorOverrideCard } from "@/components/job-actions";
 import { PostingLink, sourceLabel } from "@/components/source";
@@ -58,6 +59,10 @@ export default function JobPage() {
     return () => clearInterval(timer);
   }, [scoring, reload]);
 
+  useEffect(() => {
+    if (data) document.title = `${data.extracted.job_title} - Sponsorship Jobs`;
+  }, [data]);
+
   if (loading && !data) return <p className="text-sm text-muted-foreground">Loading...</p>;
   if (error || !data) return <p role="alert" className="text-sm text-danger">{error ?? "Not found"}</p>;
   const j: JobDetail = data;
@@ -67,38 +72,42 @@ export default function JobPage() {
   return (
     <>
       <Link href="/jobs" className="text-sm text-primary underline">Back to jobs</Link>
-      <div className="mb-4 mt-2 flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">{x.job_title}</h1>
-        <StageBadge stage={j.workflow_stage} />
-        <Button onClick={rerun} disabled={rerunning}>{rerunning ? "Re-running..." : "Re-run checks"}</Button>
-      </div>
+      <header className="mb-5 mt-2">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold leading-8 tracking-tight">{x.job_title}</h1>
+            <p className="text-sm text-muted-foreground">{x.company_name ?? "Employer not identified"}{x.location ? ` - ${x.location}` : ""}</p>
+          </div>
+          <Button onClick={rerun} disabled={rerunning}>{rerunning ? "Re-running..." : "Re-run checks"}</Button>
+        </div>
+        <ul className="mt-3 flex flex-wrap items-center gap-2" aria-label="Summary">
+          <li><StageBadge stage={j.workflow_stage} /></li>
+          <li><SponsorBadge status={j.sponsor.status} override={j.sponsor_override?.kind} /></li>
+          <li>{j.match.score === null ? <Badge>{waiting ? "Scoring..." : "Not scored"}</Badge> : <Badge tone={j.match.score >= j.match.threshold ? "ok" : "warn"}>{j.match.score}% match</Badge>}</li>
+          <li><Badge>{j.salary.text ? j.salary.text : "Salary not stated"}</Badge></li>
+        </ul>
+      </header>
       {rerunError && <p role="alert" className="mb-3 text-sm text-danger">{rerunError}</p>}
 
       {j.stage_error && (
-        <Card className="mb-4 border-danger">
-          <p role="alert" className="text-sm">
-            <strong>Stage failed ({j.stage_error.stage}):</strong> {j.stage_error.message}{" "}
-            {j.stage_error.retryable ? "This can be retried with Re-run checks." : ""}
-          </p>
-        </Card>
+        <Callout tone="danger" title={`Stage failed (${j.stage_error.stage})`} className="mb-4">
+          {j.stage_error.message} {j.stage_error.retryable ? "This can be retried with Re-run checks." : ""}
+        </Callout>
       )}
 
       {waiting && (
-        <Card className="mb-4">
-          <p role="status" className="text-sm text-muted-foreground">
-            Scoring this job against your profile with the local model. This page refreshes by itself; it can take a minute.
-          </p>
-        </Card>
+        <Callout tone="info" title="Scoring this job against your profile" className="mb-4">
+          The local model is working. This page refreshes by itself; it can take a minute.
+        </Callout>
       )}
 
       {!waiting && j.unresolved.length > 0 && (
-        <Card className="mb-4 border-warning">
-          <CardTitle>Needs your review - unresolved</CardTitle>
-          <ul className="list-disc space-y-1 pl-5 text-sm">{j.unresolved.map((u) => <li key={u}>{u}</li>)}</ul>
-        </Card>
+        <Callout tone="warn" title="Needs your review" className="mb-4">
+          <ul className="list-disc space-y-1 pl-5">{j.unresolved.map((u) => <li key={u}>{u}</li>)}</ul>
+        </Callout>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid items-start gap-4 md:grid-cols-2">
         <Card>
           <CardTitle>Extracted from the posting</CardTitle>
           <dl>

@@ -4,12 +4,13 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { LlmCard } from "@/components/status";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
+import { PageHeader } from "@/components/ui/page-header";
 
 export default function Settings() {
   const { data, error } = useApi(api.config);
   return (
     <>
-      <h1 className="mb-6 text-xl font-semibold">Settings</h1>
+      <PageHeader title="Settings" description="Read-only view of how the app is configured." />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         <LlmCard />
         <Card>

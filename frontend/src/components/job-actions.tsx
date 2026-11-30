@@ -3,10 +3,11 @@ import { useCallback, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { Field, inputClass } from "@/components/ui/field";
 import { api, ApiError, type GenResult } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 
-const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
+const field = inputClass;
 const KIND: Record<string, string> = {
   resume_pdf: "Tailored resume (PDF, ATS-ready)",
   resume_docx: "Tailored resume (.docx, editable)",
@@ -42,8 +43,8 @@ export function DocumentsCard({ jobId, onChange }: { jobId: number; onChange: ()
   return (
     <Card>
       <CardTitle>Documents</CardTitle>
-      <div className="flex gap-3">
-        <Button onClick={() => generate(false)} disabled={busy}>{busy ? "Generating... (usually under a minute)" : "Generate resume and cover letter"}</Button>
+      <div className="flex flex-wrap gap-3">
+        <Button variant="primary" onClick={() => generate(false)} disabled={busy}>{busy ? "Generating... (usually under a minute)" : "Generate resume and cover letter"}</Button>
         {result && <Button onClick={() => generate(true)} disabled={busy}>Regenerate (new version)</Button>}
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
@@ -58,14 +59,15 @@ export function DocumentsCard({ jobId, onChange }: { jobId: number; onChange: ()
       )}
       {history.data && history.data.length > 0 && (
         <table className="mt-4 w-full text-left text-sm">
-          <thead className="text-xs text-muted-foreground"><tr><th className="py-1">File</th><th>Created</th><th>Model</th><th /></tr></thead>
+          <caption className="sr-only">Generated files for this job</caption>
+          <thead className="text-[13px] text-muted-foreground"><tr><th scope="col" className="py-1 font-medium">File</th><th scope="col" className="font-medium">Created</th><th scope="col" className="font-medium">Model</th><th scope="col"><span className="sr-only">Download</span></th></tr></thead>
           <tbody>
             {history.data.map((d) => (
               <tr key={d.id} className="border-t border-border">
                 <td className="py-1.5">{KIND[d.kind] ?? d.kind}</td>
                 <td>{new Date(d.created_at).toLocaleString("en-GB")}</td>
                 <td className="text-muted-foreground">{d.model}</td>
-                <td><a className="text-primary underline" href={`/api/documents/${d.id}/download`}>Download</a></td>
+                <td><a className="text-primary underline" href={`/api/documents/${d.id}/download`} aria-label={`Download ${KIND[d.kind] ?? d.kind}`}>Download</a></td>
               </tr>
             ))}
           </tbody>
@@ -123,7 +125,7 @@ export function OutreachCard({ jobId }: { jobId: number }) {
           <input id="o-purpose" className={field} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
         </div>
       </div>
-      <div className="mt-3"><Button onClick={draft} disabled={busy || !name.trim()}>{busy ? "Drafting..." : "Draft message"}</Button></div>
+      <div className="mt-3"><Button variant="primary" onClick={draft} disabled={busy || !name.trim()}>{busy ? "Drafting..." : "Draft message"}</Button></div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
       <ul className="mt-4 space-y-3">
         {list.data?.map((m) => (
@@ -158,8 +160,8 @@ export function ApplicationActions({ jobId, status, onChange }: { jobId: number;
       <p className="mb-3 text-sm">Status: <Badge tone={status === "applied" ? "ok" : "neutral"}>{status ?? "not applied"}</Badge></p>
       <p className="mb-3 text-xs text-muted-foreground">Marking applied only records it here and starts day 3, 7 and 14 follow-up reminders. Nothing is submitted for you.</p>
       <div className="flex gap-3">
-        <Button onClick={() => act("applied")} disabled={busy || status === "applied"}>I applied</Button>
-        <Button onClick={() => act("discarded")} disabled={busy || status === "discarded"}>Discard</Button>
+        <Button variant="primary" onClick={() => act("applied")} disabled={busy || status === "applied"}>I applied</Button>
+        <Button variant="danger" onClick={() => act("discarded")} disabled={busy || status === "discarded"}>Discard</Button>
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
     </Card>
@@ -210,7 +212,7 @@ export function SponsorOverrideCard({
       <div className="mt-3 flex flex-wrap gap-3">
         <Button onClick={() => apply("confirmed")} disabled={busy}>I confirmed this employer sponsors</Button>
         <Button onClick={() => apply("not_applicable")} disabled={busy}>UK register not applicable (other country / no sponsorship needed)</Button>
-        {current && <Button onClick={() => apply("clear")} disabled={busy}>Clear my override</Button>}
+        {current && <Button variant="ghost" onClick={() => apply("clear")} disabled={busy}>Clear my override</Button>}
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
     </Card>

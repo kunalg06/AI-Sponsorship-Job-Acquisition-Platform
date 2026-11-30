@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
+import { PageHeader } from "@/components/ui/page-header";
 
 function toBase64(bytes: Uint8Array): string {
   let bin = "";
@@ -36,7 +37,7 @@ export default function Profile() {
   const p = data?.profile;
   return (
     <>
-      <h1 className="mb-6 text-xl font-semibold">Profile</h1>
+      <PageHeader title="Profile" description="Your CV and what the local model read from it." />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         <Card>
           <CardTitle>Your CV</CardTitle>

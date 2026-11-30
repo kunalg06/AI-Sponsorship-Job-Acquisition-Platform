@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Card, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
+import { PageHeader } from "@/components/ui/page-header";
 
 export default function Roadmap() {
   const { data, error, reload } = useApi(api.roadmap);
@@ -21,7 +22,7 @@ export default function Roadmap() {
   const done = data?.milestones.filter((m) => m.status === "done").length ?? 0;
   return (
     <>
-      <h1 className="mb-6 text-xl font-semibold">Roadmap</h1>
+      <PageHeader title="Roadmap" description="Preparation milestones toward your goal." />
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {saveError && <p role="alert" className="text-sm text-danger">{saveError}</p>}
       {data && (
