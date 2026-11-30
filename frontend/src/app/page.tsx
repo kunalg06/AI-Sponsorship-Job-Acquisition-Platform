@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { HealthCard, LlmCard } from "@/components/status";
+import { DashboardSummary } from "@/components/dashboard-summary";
+import { SystemStrip } from "@/components/status";
 import { RecentlyApplied } from "@/components/recent-applied";
 import { PageHeader } from "@/components/ui/page-header";
 
@@ -9,13 +10,11 @@ export const metadata: Metadata = { title: { absolute: "Dashboard - Sponsorship 
 export default function Dashboard() {
   return (
     <>
-      <PageHeader title="Dashboard" description="Health of the local app and what you have applied to." />
-      <div className="grid gap-4 md:grid-cols-2">
-        <HealthCard />
-        <LlmCard />
-      </div>
-      <div className="mt-4">
-        <RecentlyApplied />
+      <PageHeader title="Dashboard" description="What needs your attention, what you have applied to, and whether the local app is healthy." />
+      <div className="space-y-6">
+        <DashboardSummary />
+        <RecentlyApplied compact />
+        <SystemStrip />
       </div>
     </>
   );

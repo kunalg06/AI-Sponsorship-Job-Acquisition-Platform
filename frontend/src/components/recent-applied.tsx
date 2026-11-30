@@ -15,11 +15,20 @@ const KIND: Record<string, string> = {
 };
 const ORDER = ["resume_pdf", "resume_docx", "cover_letter_pdf", "cover_letter_docx", "resume_ats_txt"];
 
-export function RecentlyApplied() {
-  const { data, error } = useApi(api.recentApplications);
+// `compact` (dashboard): the latest few, without the saved-folder path; the full list lives on Applications.
+const COMPACT_LIMIT = 5;
+
+export function RecentlyApplied({ compact = false }: { compact?: boolean }) {
+  const { data: all, error } = useApi(api.recentApplications);
+  const data = compact && all ? all.slice(0, COMPACT_LIMIT) : all;
   return (
     <Card>
-      <CardTitle>Recently applied</CardTitle>
+      <div className="flex items-baseline justify-between gap-3">
+        <CardTitle>Recently applied</CardTitle>
+        {compact && all && all.length > COMPACT_LIMIT && (
+          <Link className="mb-3 text-sm text-primary underline" href="/applications">View all {all.length}</Link>
+        )}
+      </div>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {data && data.length === 0 && (
         <p className="text-sm text-muted-foreground">
@@ -56,7 +65,7 @@ export function RecentlyApplied() {
                   )}
               </ul>
             )}
-            {a.folder && <p className="mt-1 break-all text-xs text-muted-foreground">Saved in: {a.folder}</p>}
+            {!compact && a.folder && <p className="mt-1 break-all text-xs text-muted-foreground">Saved in: {a.folder}</p>}
           </li>
         ))}
       </ul>

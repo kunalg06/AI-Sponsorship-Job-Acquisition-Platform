@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
+import { cn } from "@/lib/utils";
 
 export function HealthCard() {
   const { data, error, loading, reload } = useApi(api.health);
@@ -37,6 +38,48 @@ export function HealthCard() {
           </ul>
         </>
       )}
+    </Card>
+  );
+}
+
+// Dashboard version: one quiet card, since healthy infrastructure is not the headline. Same data as the two full cards.
+export function SystemStrip() {
+  const health = useApi(api.health);
+  const llm = useApi(api.llmStatus);
+  const ready = llm.data?.reachable && llm.data?.model_installed;
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle className="mb-0">System</CardTitle>
+        <Button size="sm" variant="ghost" onClick={() => { health.reload(); llm.reload(); }} aria-label="Refresh health">
+          <RefreshCw size={14} aria-hidden /> Refresh
+        </Button>
+      </div>
+      {(health.error || llm.error) && (
+        <p role="alert" className="mt-2 text-sm text-danger">{health.error ?? llm.error}</p>
+      )}
+      <dl className="mt-3 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+        <div className="flex items-center justify-between gap-3">
+          <dt className="text-muted-foreground">Backend</dt>
+          <dd>{health.data ? <Badge tone={health.data.status === "ok" ? "ok" : "warn"}>{health.data.status}</Badge> : <span className="text-muted-foreground">Checking...</span>}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <dt className="text-muted-foreground">Local model (Ollama)</dt>
+          <dd>
+            {llm.data ? <Badge tone={ready ? "ok" : "warn"}>{ready ? "ready" : llm.data.reachable ? "model missing" : "offline"}</Badge> : <span className="text-muted-foreground">Checking...</span>}
+          </dd>
+        </div>
+        {health.data &&
+          Object.entries(health.data.databases).map(([name, d]) => (
+            <div key={name} className="flex items-center justify-between gap-3">
+              <dt>{name}.db</dt>
+              <dd className={cn("tabular-nums", d.readable ? "text-muted-foreground" : "text-danger")}>
+                {d.readable ? `${d.rows} rows` : d.exists ? "unreadable" : "missing"}
+              </dd>
+            </div>
+          ))}
+      </dl>
+      {llm.data?.hint && <p className="mt-3 text-sm text-muted-foreground">{llm.data.hint}</p>}
     </Card>
   );
 }
