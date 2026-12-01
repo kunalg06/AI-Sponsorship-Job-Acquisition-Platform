@@ -1,12 +1,12 @@
 ---
 project_name: 'AI Sponsorship Job Acquisition Platform'
 user_name: 'Owner'
-date: '2026-11-30'
+date: '2026-12-01'
 sections_completed: ['technology_stack', 'language_rules', 'framework_rules', 'testing_rules', 'quality_rules', 'workflow_rules', 'anti_patterns']
 status: 'complete'
-rule_count: 63
+rule_count: 70
 optimized_for_llm: true
-basis: 'SPEC.md (architecture, Appendix B precedence) + code inspection on master @ 37cd687 (471 tests passing)'
+basis: 'SPEC.md (architecture, Appendix B precedence) + code inspection on master @ 904fe27 (513 tests passing)'
 ---
 
 # Project Context for AI Agents
@@ -24,6 +24,7 @@ Local-first, single-user modular monolith on Windows (SPEC §7.1). Everything bi
 - Raw `sqlite3`, no ORM. Four independent DBs, never merged (SPEC §7.3): `sponsors.db`, `jobs.db`, `profile.db`, `roadmap.db`.
 - LibreOffice (`soffice`) is a system dependency for DOCX -> PDF only; its absence is a warning, not an error.
 - Extras: `xlsx` (`openpyxl`, needed for .xlsx digest import); `dev`: `pytest>=8`, `httpx`, `openpyxl`.
+- Security updates: fix dependency alerts with `uv lock --upgrade-package <name>`, then run the tests. Hold `mcp` below 3 (`mcp>=2.3.0,<3`); a bare `uv lock --upgrade` crosses major versions.
 
 **LLM** - `LLMProvider` Protocol in `src/llm_provider`; `OllamaProvider` is the V1 default (SPEC §7.2). Settings via `.env`:
 `OLLAMA_MODEL` (default `qwen-job-agent:latest`), optional `OLLAMA_DOCS_MODEL` (faster model for the two document-writing calls), `OLLAMA_NUM_CTX`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_TIMEOUT_S`, `OLLAMA_DOCS_TIMEOUT_S`.
@@ -32,9 +33,9 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 
 **Frontend** (`frontend/`) - Next.js ^16.4 (App Router), React ^19.3, TypeScript ^5.9 (`strict`), Tailwind ^4.3, `lucide-react`, `clsx` + `tailwind-merge`. No ESLint/Prettier. `/api/*` is proxied to FastAPI through Next rewrites (`API_ORIGIN`, default `http://127.0.0.1:8000`).
 
-**MCP** - `mcp>=1.28.1`; `src/mcp_server` keeps its four tools (SPEC §7.4): `check_sponsor`, `check_salary_threshold`, `track_application`, `list_applications`.
+**MCP** - `mcp>=2.3.0,<3` (2.x: the server class is `MCPServer`, imported from `mcp.server.mcpserver`; client result fields are snake_case, e.g. `is_error`). `src/mcp_server/tools.py` imports nothing from `mcp`; only `server.py` does. Four tools (SPEC §7.4): `check_sponsor`, `check_salary_threshold`, `track_application`, `list_applications`. Undo is not one of them (see Don't-Miss).
 
-**Quality gate** - no CI, no linter, no Python type checker. The tests are the only gate: `uv run --extra dev python -m pytest tests` (506 pass). Frontend gate: `npx tsc --noEmit`, `npm run build`, and the Playwright browser suite in `frontend/e2e` (`npm run test:e2e` from `frontend/`, 34 tests, no Ollama needed; see `frontend/e2e/README.md`).
+**Quality gate** - no CI, no linter, no Python type checker. The tests are the only gate: `uv run --extra dev python -m pytest tests` (513 pass). Frontend gate: `npx tsc --noEmit`, `npm run build`, and the Playwright browser suite in `frontend/e2e` (`npm run test:e2e` from `frontend/`, 40 tests in two projects - `chrome`, then `imports`, which adds data - no Ollama needed; see `frontend/e2e/README.md`).
 
 **Run** - `.\start.ps1` (API :8000, UI :3000). Ollama is optional at startup.
 
@@ -77,7 +78,9 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 - Data loading uses the `useApi(fn)` hook; pass a `useCallback`-stable `fn` or it reloads every render. Browser code calls only `/api/*` (same origin) through `api.ts`.
 - **Long model calls (CV read, intake, document generation) need `experimental.proxyTimeout` in `next.config.ts`** (set to 15 min); without it the proxy drops the request with "socket hang up" while the API keeps working.
 - A job at `SALARY_CHECKED` with no stage error is mid-scoring, not failed; the job page polls (3 s, gives up at 5 min). Do not show "no profile / model unavailable" for that state.
-- Shared UI lives in `components/ui` (`Button` variants, `Badge`, `Callout`, `Card`, `Field`, `PageHeader`). Use token classes (`bg-card`, `text-muted-foreground`), never raw hex; follow `DESIGN.md`, `DESIGN_TOKENS.md`, `UI_STANDARDS.md`, `COMPONENTS.md`.
+- Shared UI lives in `components/ui` (`Button` variants, `Badge`, `Callout`, `Card`, `Field`, `PageHeader`, `EmptyState`/`ErrorState` in `state.tsx`). One primary action per screen: on a job, Generate is primary until the job is decided, then the Application card leads and Generate is secondary; "I applied" is secondary while the sponsor result is unresolved. Use token classes (`bg-card`, `text-muted-foreground`), never raw hex; follow `DESIGN.md`, `DESIGN_TOKENS.md`, `UI_STANDARDS.md`, `COMPONENTS.md`.
+- **Layout adapts to container width, not the viewport**: `@container` with `@4xl` / `@max-4xl`. The Jobs list stacks below 56rem of *list* width (with the sidebar showing, a ~900px window leaves ~600px). When you override a table's `display`, keep explicit `role`s (`table`/`rowgroup`/`row`/`cell`); the hidden header row means each stacked cell carries an `sr-only @4xl:hidden` column label, and the caption has one span per layout.
+- Design system: `DESIGN.md` ("The Honest Ledger") plus sidecar `.impeccable/design.json`. Named rules: One Blue, Quiet Negative, Dashed Doubt, 13px Floor, Flat. Cards, buttons and inputs all use `rounded-lg` (10px).
 
 ### Testing Rules
 
@@ -87,6 +90,7 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 - LLM tests inject a `FakeProvider` (has `model` and `generate_structured(..., max_tokens=None)`), count `calls`, and assert request shape and schema validation. New provider-calling functions must accept `provider=` so they stay injectable.
 - `tests/test_documents_workflow.py` stubs `convert_docx_to_pdf` with an autouse fixture (`fake_pdf`) - LibreOffice is slow and optional. Override it to test the failure path.
 - **Browser tests** (`frontend/e2e`, Playwright, installed Chrome): select by role/label, not `data-testid`; they run on ports 3100/8100 against a seeded throwaway folder (`APP_DATA_DIR=.e2e-data`, built by `e2e/support/seed.py`), never the real `data/`. Seeded values live in `e2e/support/seed-data.json`, shared by `seed.py` and the specs. Tests that mutate data use their own seeded job or restore it in `afterEach`; retries are off. Each test must pass when run alone. Stop the earlier run before starting another (ports).
+- Jobs-list links are doubly named: the title link and an `Open <title>` link both match a title substring. Locate by title with `getByRole("link", { name: title, exact: true })`.
 - Tab titles come from route `metadata` (route `layout.tsx` files); a client-side `document.title` assignment does not stick in Next. The root layout's title template does not apply to `app/page.tsx` itself.
 - Test absent/uncertain cases as first-class: redacted employer, missing salary, no profile, malformed LLM output, Ollama down, duplicate job, locked DB.
 - API tests use `fastapi.testclient.TestClient(create_app(settings))` with a `tmp_path` `Settings`; test the HTTP contract (status, `detail.category`, `retryable`), not just the service call.
@@ -103,10 +107,11 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 
 ### Development Workflow Rules
 
-- Default branch `master`. Work on a feature branch, push it, open a PR with `gh pr create`, merge with a regular merge commit; do not commit to `master` directly and do not force-push.
+- Default branch `master`. Use a feature branch, push it, open a PR with `gh pr create`, and merge with a regular merge commit. Direct commits to `master` are allowed only when the owner asks for them in the same message; never force-push.
 - Commit messages end with the `Co-Authored-By` trailer; PR bodies end with the "Generated with Claude Code" line. PR descriptions state what was verified and, explicitly, what was **not** covered.
 - **Do not commit** `frontend/tsconfig.tsbuildinfo` (tracked but regenerated by every build; `git restore` it before switching branches) or `_bmad-output/job-digests/`.
 - `.gitignore` must keep covering `.env`, `data/*.db*`, `data/tailored cv/`, `cv/`, `backups/`, `frontend/.next/`, `frontend/node_modules/`. Re-check it whenever a new local-state or secret file appears.
+- **`.venv` lock**: VS Code's isort language server runs on `.venv\Scripts\python.exe` and respawns, so deleting `.venv` or `uv sync` can fail with "Access is denied". Close VS Code (or kill that process in the same command) first. After pulling a `uv.lock` change, run `uv sync --extra dev`.
 - **Launcher**: `start.ps1` stops the API when the UI exits. To restart anything, stop both ports (3000, 8000) and rerun `start.ps1`; stopping only the UI leaves the app returning 500s.
 - Under Git Bash, `/tmp` resolves to `E:\tmp` (a stray folder). Use the session scratchpad for temporary files.
 - Back up the four DBs before any migration; `data/*.db` is gitignored and has exactly one copy on this machine (backups use the SQLite backup API; see `docs/LOCAL_APP.md`).
@@ -131,6 +136,8 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 - Jobs have **no DB uniqueness**: duplicate detection is service-level (fingerprint: normalised employer with legal suffix stripped, title, location, canonical URL). A likely duplicate returns `duplicate_review` and stores nothing until the user confirms.
 - Every stage failure records stage, category, retryable and timestamp; a failed job is re-runnable (`/rerun`) and re-running recomputes all stages.
 - Uploading a CV: the local model extracts the profile **first**, and only then are the file and profile stored; a failure must leave the previous CV untouched. Re-uploading does not re-score existing jobs (Re-run checks does).
+- **Undo is web-app only.** `POST /api/applications/{id}/action` accepts `undo`; the MCP `track_application` must keep rejecting it. Undo clears `applied_status`, `applied_at` and the reminder columns and nothing else, and writes an `mcp_audit_log` row (`action="undo"`). The stage afterwards is derived, never remembered (`_stage_after_undo`: documents exist -> `DOCUMENTS_GENERATED`; else `REVIEW_REQUIRED` if `unresolved_fields`, else `READY_FOR_USER_REVIEW`). Undoing a job that is not applied or discarded raises `NothingToUndo` before any write; the route maps it to 409 and it must stay ahead of the generic `ValueError` -> 404 handler.
+- The job page's verdict sentence states what is known and unknown from data already on the page; it never rates a job or claims eligibility.
 - Never fabricate DB contents in tests or assume `data/*.db` has particular rows.
 
 **Security and privacy (SPEC NFR-03)**
@@ -156,4 +163,4 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 - Update when the stack changes or a rule is invalidated; review quarterly and remove rules that become obvious.
 - Precedence if sources conflict: `SPEC.md` > `docs/v1-scope.md` > this file (existing-code facts) > everything else (SPEC Appendix B).
 
-Last Updated: 2026-11-30
+Last Updated: 2026-12-01
