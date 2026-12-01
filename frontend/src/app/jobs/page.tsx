@@ -195,12 +195,13 @@ export default function Jobs() {
                                 <Link className="inline-flex min-h-9 items-center font-medium text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`}>{j.job_title}</Link>
                                 <div className="text-xs text-muted-foreground">{j.company_name ?? "Employer not identified"}{j.location ? ` - ${j.location}` : ""}</div>
                               </td>
-                              <td role="cell" className="py-2 pr-3 @max-4xl:ml-11 @max-4xl:py-0 @max-4xl:pr-0"><SponsorBadge status={j.sponsor_status} override={j.sponsor_override} /></td>
+                              <td role="cell" className="py-2 pr-3 @max-4xl:ml-11 @max-4xl:py-0 @max-4xl:pr-0"><span className="sr-only @4xl:hidden">Sponsor: </span><SponsorBadge status={j.sponsor_status} override={j.sponsor_override} /></td>
                               <td role="cell" className="py-2 pr-3 @max-4xl:py-0 @max-4xl:pr-0">
+                                <span className="sr-only @4xl:hidden">Match: </span>
                                 {j.match_score !== null ? <Badge tone={j.match_score >= MATCH_ADVISORY_LINE ? "ok" : "warn"}>{j.match_score}% match</Badge> : <Badge>{j.workflow_stage === "SALARY_CHECKED" ? "Scoring..." : "Not scored"}</Badge>}
                               </td>
-                              <td role="cell" className="py-2 pr-3 @max-4xl:py-0 @max-4xl:pr-0"><StageBadge stage={j.workflow_stage} /></td>
-                              <td role="cell" className="py-2 text-xs text-muted-foreground @max-4xl:py-0">{new Date(j.created_at).toLocaleDateString("en-GB")}</td>
+                              <td role="cell" className="py-2 pr-3 @max-4xl:py-0 @max-4xl:pr-0"><span className="sr-only @4xl:hidden">Stage: </span><StageBadge stage={j.workflow_stage} /></td>
+                              <td role="cell" className="py-2 text-xs text-muted-foreground @max-4xl:py-0"><span className="sr-only @4xl:hidden">Added: </span>{new Date(j.created_at).toLocaleDateString("en-GB")}</td>
                               <td role="cell" className="py-2 text-right @max-4xl:ml-auto @max-4xl:py-0"><Link className="inline-flex min-h-9 items-center px-2 text-sm text-primary underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`} aria-label={`Open ${j.job_title}`}>Open</Link></td>
                             </tr>
                             {isOpen && (

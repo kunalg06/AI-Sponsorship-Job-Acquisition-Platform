@@ -55,6 +55,15 @@ test.describe("Jobs list", () => {
     await expect(wide).toBeHidden();
   });
 
+  test("in the stacked layout each cell announces its column, and at full width the header does that instead", async ({ page }) => {
+    const row = page.locator("tbody tr").first();
+    const label = (name: string) => row.locator("span.sr-only", { hasText: `${name}:` });
+    await expect(label("Match")).toBeHidden(); // wide: the column header names it
+    await page.setViewportSize({ width: 600, height: 900 });
+    for (const name of ["Sponsor", "Match", "Stage", "Added"]) await expect(label(name)).toBeAttached();
+    for (const name of ["Sponsor", "Match", "Stage", "Added"]) await expect(label(name)).toBeVisible(); // sr-only is clipped, not display:none
+  });
+
   test("the filter narrows the table and says how many are shown", async ({ page }) => {
     await page.getByLabel("Filter").fill(J.docs.company.split(" ")[0]);
     await expect(page.getByText(ONE)).toBeVisible();
