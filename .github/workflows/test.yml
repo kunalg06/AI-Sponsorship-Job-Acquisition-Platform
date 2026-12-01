@@ -1,0 +1,213 @@
+# CI for the local-first job platform: Python tests, type-check, and the browser suite.
+# Generated with the BMad TEA CI workflow, adapted to this repo:
+#   - Python via uv (locked), pytest
+#   - Next.js frontend, type-checked with tsc
+#   - Playwright browser tests against a seeded throwaway data folder and a stand-in model server,
+#     so no Ollama, no LibreOffice and no secrets are needed
+# Everything in the P0/P1 gate must pass; there is no "allowed to fail" job.
+
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  schedule:
+    # Weekly burn-in (flaky-test detection) on Sundays at 02:00 UTC
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      burn-in-count:
+        description: "How many times to repeat the browser suite in the burn-in job"
+        type: number
+        default: 3
+
+# Least privilege: nothing here writes to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The lockfile is the source of truth: fail if it is out of date instead of re-resolving.
+  UV_LOCKED: "true"
+  FORCE_COLOR: "1"
+
+jobs:
+  python:
+    name: Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies (locked, with the dev extra)
+        run: uv sync --locked --extra dev
+
+      - name: Run pytest
+        run: uv run --no-sync python -m pytest tests -q --junitxml=pytest-results/junit.xml
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-results
+          path: pytest-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  frontend-typecheck:
+    name: Frontend type-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+  browser:
+    name: Browser tests (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python dependencies (locked)
+        run: uv sync --locked
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      # playwright.config.ts uses channel "chrome" (the installed Chrome), so install that channel.
+      - name: Install Chrome for Playwright
+        working-directory: frontend
+        run: npx playwright install --with-deps chrome
+
+      # The config starts its own stack on ports 3100/8100/11500 (seeded folder, stand-in model server).
+      - name: Run browser tests
+        working-directory: frontend
+        run: npx playwright test
+
+      - name: Upload Playwright report and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Burn-in: repeat the browser suite to catch flakiness. Runs weekly and on demand, not on every push,
+  # because the suite takes over a minute per pass.
+  burn-in:
+    name: Burn-in (browser suite, repeated)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python dependencies (locked)
+        run: uv sync --locked
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Chrome for Playwright
+        working-directory: frontend
+        run: npx playwright install --with-deps chrome
+
+      # Each pass starts its own stack and re-seeds the throwaway data folder, so repeats are independent.
+      - name: Repeat the browser suite
+        working-directory: frontend
+        env:
+          # Data, not a command: only ever used as a loop count (default 3 for the schedule).
+          BURN_IN_COUNT: ${{ inputs.burn-in-count || 3 }}
+        run: |
+          for i in $(seq 1 "$BURN_IN_COUNT"); do
+            echo "Burn-in pass $i of $BURN_IN_COUNT"
+            npx playwright test || exit 1
+          done
+
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: burn-in-playwright-results
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # One status to require in branch protection. It fails if any required job failed or was cancelled.
+  gate:
+    name: CI gate
+    needs: [python, frontend-typecheck, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to have passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then
+              echo "A required job did not succeed."
+              exit 1
+            fi
+          done
