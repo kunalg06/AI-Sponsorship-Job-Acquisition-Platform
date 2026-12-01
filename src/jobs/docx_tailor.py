@@ -46,6 +46,7 @@ from google.genai._gaos.lib import compat_errors as genai_errors
 from pydantic import BaseModel, ValidationError
 
 from jobs.atomic_fs import _fsync_directory
+from jobs.grounding import posting_terms, relevance, unsupported_claims
 from jobs.tailor import SHARED_SYSTEM  # same system text as the cover letter call, so Ollama reuses the prompt prefix
 from llm_provider import LLMError, LLMProvider, get_provider
 
@@ -305,7 +306,7 @@ def write_plain_docx(text: str, out_path: str | Path) -> None:
 # returns only the ones it changes, so the output is a few hundred tokens and a rewrite can never
 # touch a heading, a job-title line or contact details.
 
-TARGETED_PROMPT_VERSION = "docx-edits-v2"
+TARGETED_PROMPT_VERSION = "docx-edits-v4"
 MAX_REWRITE_CANDIDATES = 8
 MIN_CANDIDATE_CHARS = 70
 EDITS_MAX_TOKENS = 700
@@ -321,12 +322,17 @@ class TargetedEdits(BaseModel):
     missing_skills: list[str]
 
 
-def select_rewrite_candidates(paragraphs: list[SourceParagraph]) -> list[SourceParagraph]:
+def select_rewrite_candidates(
+    paragraphs: list[SourceParagraph], posting_text: str | None = None
+) -> list[SourceParagraph]:
     """Deterministic and structural: the summary paragraph(s) and the achievement bullets under
-    experience / project sections, in document order (so the most recent roles come first),
-    capped. Skills lists, contact lines, headings, job-title lines, education, certificates and
-    URL lines are never offered to the model."""
-    out = []
+    experience / project sections, capped. Skills lists, contact lines, headings, job-title lines,
+    education, certificates and URL lines are never offered to the model.
+
+    Without a posting the first ones in document order are offered (most recent roles first). With a
+    posting, the ones that already show the most of the posting's named skills are offered instead
+    (ties keep document order), still returned in document order. The summary is always kept."""
+    eligible = []
     for p in paragraphs:
         t = p.text.strip()
         if len(t) < MIN_CANDIDATE_CHARS or "http" in t.lower() or "@" in t:
@@ -335,10 +341,15 @@ def select_rewrite_candidates(paragraphs: list[SourceParagraph]) -> list[SourceP
         in_summary = any(k in sec for k in ("SUMMARY", "PROFILE", "OBJECTIVE")) and not p.is_bullet
         in_experience = p.is_bullet and any(k in sec for k in ("EXPERIENCE", "PROJECT", "EMPLOYMENT"))
         if in_summary or in_experience:
-            out.append(p)
-        if len(out) >= MAX_REWRITE_CANDIDATES:
-            break
-    return out
+            eligible.append((p, in_summary))
+    if not posting_text:
+        return [p for p, _ in eligible[:MAX_REWRITE_CANDIDATES]]
+    ranked = sorted(
+        range(len(eligible)),
+        key=lambda i: (not eligible[i][1], -relevance(eligible[i][0].text, posting_text), i),
+    )
+    keep = sorted(ranked[:MAX_REWRITE_CANDIDATES])
+    return [eligible[i][0] for i in keep]
 
 
 def _ask(provider, prompt: str, max_tokens: int) -> TargetedEdits:
@@ -356,38 +367,75 @@ def generate_targeted_edits(
     job_block_text: str,
     *,
     provider: Optional[LLMProvider] = None,
+    support_text: Optional[str] = None,
 ) -> tuple[dict[int, str], list[str], list[str]]:
-    """Returns ({index: new_text}, missing_skills, warnings). A rewrite longer than its original
-    is never applied (the layout is fixed, so a longer line would push the page count): it is sent
-    back once with the exact overshoot, and dropped with a warning if it is still too long."""
+    """Returns ({index: new_text}, missing_skills, warnings).
+
+    `support_text` is everything the candidate honestly has (the whole resume plus the parsed profile).
+    A rewrite that introduces a named skill or concept `support_text` does not show is never applied
+    (see `jobs.grounding`), and the skills the posting asks for that `support_text` lacks become the
+    `missing_skills` gap list, computed from the text rather than guessed by the model. Without it,
+    only the offered paragraphs count as support.
+
+    A rewrite longer than its original is never applied (the layout is fixed, so a longer line would
+    push the page count): it is sent back once with the exact overshoot, and dropped with a warning if
+    it is still too long."""
     if not candidates:
         return {}, [], []
     provider = provider or get_provider()
-    lines = "\n".join(f"[{p.index}] (limit {len(p.text)} chars) {p.text}" for p in candidates)
+    support = support_text if support_text is not None else " ".join(p.text for p in candidates)
+    supported, unsupported = posting_terms(job_block_text, support)
+    lines = "\n".join(
+        f"[{p.index}] (limit {len(p.text)} chars; aim for {int(len(p.text) * 0.9)}) {p.text}" for p in candidates
+    )
+    keyword_guide = ""
+    if supported:
+        keyword_guide += (
+            "POSTING KEYWORDS THIS RESUME ALREADY SHOWS (use these exact words where a paragraph genuinely "
+            f"describes that work): {', '.join(supported)}.\n"
+        )
+    if unsupported:
+        keyword_guide += (
+            "POSTING KEYWORDS THIS RESUME DOES NOT SHOW (never write them and never imply them, even "
+            f"loosely): {', '.join(unsupported)}.\n"
+        )
     prompt = (
         job_block_text
+        + keyword_guide
         + f"RESUME PARAGRAPHS THAT MAY BE REWORDED:\n{lines}\n\n"
         + "TASK: reword a paragraph only where you can truthfully use this job's own keywords. "
         "Return rewrites ONLY for paragraphs you change (leave the others out). Each new text must "
-        "be SHORTER than its limit (aim for about 90% of it) and must not add any fact that is not in "
-        "that paragraph. Also list up to 5 skills the posting asks for that none of these paragraphs "
-        "show (missing_skills), as short phrases."
+        "be SHORTER than its limit (aim for the figure given) and must not add any fact, tool or skill "
+        "that is not already in that paragraph or in the keyword list above. Also list up to 5 skills "
+        "the posting asks for that none of these paragraphs show (missing_skills), as short phrases."
     )
     result = _ask(provider, prompt, EDITS_MAX_TOKENS)
     by_index = {p.index: p for p in candidates}
     edits: dict[int, str] = {}
     too_long: dict[int, str] = {}
+    warnings: list[str] = []
+
+    def _grounded(index: int, new_text: str) -> bool:
+        claims = unsupported_claims(new_text, by_index[index].text, support)
+        if claims:
+            warnings.append(
+                f"A rewrite of paragraph {index} would have claimed {', '.join(claims)}, which your CV does not show, "
+                "so the original wording was kept."
+            )
+        return not claims
+
     for r in result.rewrites:
         original = by_index.get(r.index)
         new = " ".join(r.text.split())
         if original is None or not new or new == original.text.strip():
+            continue
+        if not _grounded(r.index, new):
             continue
         if len(new) > len(original.text):
             too_long[r.index] = new
         else:
             edits[r.index] = new
 
-    warnings: list[str] = []
     if too_long:
         retry_lines = "\n".join(
             f"[{i}] limit {len(by_index[i].text)} chars; your draft was {len(t)} chars: {t}" for i, t in too_long.items()
@@ -404,8 +452,12 @@ def generate_targeted_edits(
             original = by_index.get(r.index)
             new = " ".join(r.text.split())
             if original is not None and r.index in too_long and new and len(new) <= len(original.text):
-                edits[r.index] = new
-                too_long.pop(r.index)
+                if _grounded(r.index, new):
+                    edits[r.index] = new
+                    too_long.pop(r.index)
         for i in too_long:
             warnings.append(f"A rewrite of paragraph {i} stayed longer than the original, so the original wording was kept.")
-    return edits, [s.strip() for s in result.missing_skills if s.strip()][:5], warnings
+    # The gap list comes from the text when the posting names anything we can check; the model's own list
+    # (which once called a skill the resume has a "gap") is only the fallback.
+    model_gaps = [s.strip() for s in result.missing_skills if s.strip()]
+    return edits, (unsupported[:5] or model_gaps[:5]), warnings
