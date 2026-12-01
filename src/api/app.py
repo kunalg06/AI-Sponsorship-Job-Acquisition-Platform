@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse
 
 from services import core, documents as doc_service, jobs as job_service, profile as profile_service
 from jobs.extract import JobExtraction
+from mcp_server.tools import NothingToUndo
 from services.settings import Settings
 
 # The Next.js dev server (Phase 3). Localhost only - no wildcard origins.
@@ -216,6 +217,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     def application_action(job_id: int, body: ApplicationActionIn) -> dict:
         try:
             return doc_service.set_application_status(settings, job_id, body.action)
+        except NothingToUndo as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 

@@ -176,6 +176,11 @@ def track_application(job_id: int, action: str, *, jobs_db: str = DEFAULT_JOBS_D
 
 
 UNDO = "undo"
+_ACTIONS_STATUSES = ("applied", "discarded")
+
+
+class NothingToUndo(ValueError):
+    """The job has no Applied or Discarded decision to take back."""
 
 
 def undo_application(job_id: int, *, jobs_db: str = DEFAULT_JOBS_DB) -> dict:
@@ -198,6 +203,13 @@ def undo_application(job_id: int, *, jobs_db: str = DEFAULT_JOBS_DB) -> dict:
                 pass
             raise ValueError(error)
         previous_status = job["applied_status"]
+        if previous_status not in _ACTIONS_STATUSES:
+            error = f"job {job_id} has no applied or discarded decision to undo"
+            try:
+                _record_audit(conn, job_id, UNDO, previous_status, "error", error)
+            except Exception:
+                pass
+            raise NothingToUndo(error)
         try:
             clear_application(conn, job_id)
         except Exception as exc:

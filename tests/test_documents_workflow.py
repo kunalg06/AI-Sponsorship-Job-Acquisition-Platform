@@ -283,6 +283,23 @@ def test_undo_is_audited_and_unknown_job_is_rejected(settings, job_id):
         docs.set_application_status(settings, 9999, "undo")
 
 
+def test_undo_on_an_undecided_job_is_rejected_audited_and_leaves_the_stage(settings, job_id):
+    from mcp_server.tools import NothingToUndo
+
+    before = _row(settings, job_id)["workflow_stage"]
+    with pytest.raises(NothingToUndo):
+        docs.set_application_status(settings, job_id, "undo")
+    assert _row(settings, job_id)["workflow_stage"] == before
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        rows = conn.execute("SELECT action, previous_status, result FROM mcp_audit_log").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(r) for r in rows] == [("undo", None, "error")]
+    client = TestClient(create_app(settings))
+    assert client.post(f"/api/applications/{job_id}/action", json={"action": "undo"}).status_code == 409
+
+
 def test_undo_is_not_an_mcp_action(settings, job_id):
     from mcp_server import tools
 
