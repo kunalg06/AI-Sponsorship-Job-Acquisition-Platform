@@ -31,6 +31,8 @@ status: 'generated, not yet run on GitHub'
 
 Quality gate: any failing test fails CI. There is no allowed-to-fail job and no retry (the mutating browser specs are not retry-safe). This matches the traceability gate (P0 100%, P1 at least 90%), since the P0/P1 requirements are all covered by tests that must pass.
 
+Resilience: the steps that use `apt` (LibreOffice, and Playwright's `--with-deps` Chrome install) set `Acquire::Retries "5"` with 30 s timeouts and are attempted up to three times, then fail explicitly. Added after the docs commit `50907fc` failed twice on `security.ubuntu.com` timeouts (reruns passed); the cause was the Ubuntu mirrors, not the code.
+
 Security: `permissions: contents: read`; no secrets; no `${{ github.event.* }}` interpolated into commands; the only input (`burn-in-count`) reaches the shell through `env:` and is used only as a loop count; `UV_LOCKED` makes uv fail on a stale lockfile instead of re-resolving.
 
 Notifications: none configured (no Slack or email secrets). GitHub emails the committer and watchers on failure by default.
