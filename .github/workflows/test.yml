@@ -53,6 +53,14 @@ jobs:
       - name: Install dependencies (locked, with the dev extra)
         run: uv sync --locked --extra dev
 
+      # Two tests render a real DOCX to PDF through LibreOffice (tests/test_pdf_export.py fails on purpose
+      # when CI is set and soffice is missing), so the runner needs it.
+      - name: Install LibreOffice (PDF rendering)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer
+          soffice --version
+
       - name: Run pytest
         run: uv run --no-sync python -m pytest tests -q --junitxml=pytest-results/junit.xml
 
