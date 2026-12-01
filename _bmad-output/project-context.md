@@ -6,7 +6,7 @@ sections_completed: ['technology_stack', 'language_rules', 'framework_rules', 't
 status: 'complete'
 rule_count: 70
 optimized_for_llm: true
-basis: 'SPEC.md (architecture, Appendix B precedence) + code inspection on master @ 904fe27 (513 tests passing)'
+basis: 'SPEC.md (architecture, Appendix B precedence) + code inspection on master @ b9cdc66 (513 pytest + 48 browser tests passing; CI green)'
 ---
 
 # Project Context for AI Agents
@@ -35,7 +35,8 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 
 **MCP** - `mcp>=2.3.0,<3` (2.x: the server class is `MCPServer`, imported from `mcp.server.mcpserver`; client result fields are snake_case, e.g. `is_error`). `src/mcp_server/tools.py` imports nothing from `mcp`; only `server.py` does. Four tools (SPEC §7.4): `check_sponsor`, `check_salary_threshold`, `track_application`, `list_applications`. Undo is not one of them (see Don't-Miss).
 
-**Quality gate** - no CI, no linter, no Python type checker. The tests are the only gate: `uv run --extra dev python -m pytest tests` (513 pass). Frontend gate: `npx tsc --noEmit`, `npm run build`, and the Playwright browser suite in `frontend/e2e` (`npm run test:e2e` from `frontend/`, 40 tests in two projects - `chrome`, then `imports`, which adds data - no Ollama needed; see `frontend/e2e/README.md`).
+**Quality gate** - no linter and no Python type checker; the tests are the gate. Python: `uv run --extra dev python -m pytest tests` (513 pass). Frontend: `npx tsc --noEmit`, `npm run build`, and the Playwright browser suite in `frontend/e2e` (`npm run test:e2e` from `frontend/`, 48 tests in two projects - `chrome`, then `imports`, which adds data - no Ollama needed; see `frontend/e2e/README.md`).
+**CI** - `.github/workflows/test.yml` (GitHub Actions, ubuntu) runs pytest, `tsc` and the Playwright suite on every push and pull request to `master`, plus a weekly burn-in that repeats the browser suite; the **CI gate** job is the one status to require. It needs no secrets. The Python job installs LibreOffice because two tests render real PDFs and `tests/test_pdf_export.py` fails by design when `CI` is set and `soffice` is missing. Keep `UV_LOCKED` on (a stale `uv.lock` must fail CI, not re-resolve). Open a PR and read its run before merging.
 
 **Run** - `.\start.ps1` (API :8000, UI :3000). Ollama is optional at startup.
 

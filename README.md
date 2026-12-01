@@ -50,9 +50,12 @@ else in the app works without it — only PDF export raises `PdfConversionError`
 
 ### No deployment target
 
-This runs locally only. There is no hosting config, CI, or Dockerfile, and
+This runs locally only. There is no hosting config or Dockerfile, and
 `data/*.db` is the single durable copy of your data — it is gitignored and not
 backed up anywhere, so copy it aside before anything destructive.
+
+CI (GitHub Actions, `.github/workflows/test.yml`) runs the tests on every push
+and pull request to `master`; it never touches your data.
 
 A Streamlit Community Cloud deployment backed by [Turso](https://turso.tech)
 existed between 2026-07 and 2026-08 and was removed along with all of its
