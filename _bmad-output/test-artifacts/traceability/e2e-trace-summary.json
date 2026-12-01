@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-30",
+  "generated": "2026-12-01",
   "coverage_basis": "acceptance_criteria",
   "requirements": [
     {
@@ -96,8 +96,8 @@
     "none": 0
   },
   "tests": {
-    "pytest_cases": 506,
-    "playwright": 34,
+    "pytest_cases": 513,
+    "playwright": 40,
     "added_after_first_run": 23
   }
 }
