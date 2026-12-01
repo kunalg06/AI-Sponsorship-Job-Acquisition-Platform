@@ -54,3 +54,7 @@ data/tailored cv/
 frontend/.next-e2e/
 frontend/test-results/
 frontend/playwright-report/
+
+
+#frontend impeccable
+.impeccable/
