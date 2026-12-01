@@ -2,7 +2,7 @@
 MCP client (Claude Desktop / Claude Code).
 
 All business logic lives in `mcp_server.tools`, which imports nothing from
-`mcp` - this module only wires those functions up to `FastMCP`'s
+`mcp` - this module only wires those functions up to `MCPServer`'s
 `@mcp.tool()` registration, so the `mcp` SDK dependency is confined to this
 one file.
 """
@@ -10,13 +10,13 @@ one file.
 from __future__ import annotations
 
 from dotenv import load_dotenv
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from mcp_server import tools
 
 load_dotenv()
 
-mcp = FastMCP("sponsorship-job-platform")
+mcp = MCPServer("sponsorship-job-platform")
 
 
 @mcp.tool()

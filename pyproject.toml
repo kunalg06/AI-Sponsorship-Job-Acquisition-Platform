@@ -8,7 +8,7 @@ dependencies = [
     "pydantic>=2.0",
     "python-dotenv",
     "python-docx",
-    "mcp>=1.28.1",
+    "mcp>=2.3.0,<3",
     "truststore",  # httpx/certifi's bundled CAs miss this machine's trust anchor - same root cause [tool.uv] system-certs already works around for package installs (see app.py/jobs/cli.py's inject_into_ssl() call)
     "fastapi>=0.162.5",
     "uvicorn[standard]>=0.50.0",
