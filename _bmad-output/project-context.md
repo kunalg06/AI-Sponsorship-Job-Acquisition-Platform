@@ -4,9 +4,9 @@ user_name: 'Owner'
 date: '2026-12-01'
 sections_completed: ['technology_stack', 'language_rules', 'framework_rules', 'testing_rules', 'quality_rules', 'workflow_rules', 'anti_patterns']
 status: 'complete'
-rule_count: 70
+rule_count: 74
 optimized_for_llm: true
-basis: 'SPEC.md (architecture, Appendix B precedence) + code inspection on master @ b9cdc66 (513 pytest + 48 browser tests passing; CI green)'
+basis: 'SPEC.md (architecture, Appendix B precedence) + code inspection on master @ 952f79b (528 pytest + 48 browser tests passing; CI green)'
 ---
 
 # Project Context for AI Agents
@@ -132,6 +132,10 @@ Gemini survives only as a legacy `client=` path in `src/jobs/*` and `resume/extr
 - **Sponsor override** (`confirmed` / `not_applicable`, with note and timestamp) is stored separately from the register verdict, shown next to it, survives re-runs, and never blocks applying or generating documents.
 - Imported digest values (match %, sponsor status, notes) live in `imported_*` columns and never overwrite the platform's own results.
 - Tailoring never invents skills, metrics or claims: unsupported requirements are reported as gaps. The cover letter must use the profile's own years-of-experience figure.
+- **Grounding guard is code, not just prompt** (`src/jobs/grounding.py`): a rewrite that introduces a vocabulary term (tool, language, platform, AI concept) its paragraph did not state and the CV does not support (resume + profile summary/skills/domains/roles, via `_support_text`) is dropped with a warning, retries included. Tools need their own name as evidence; concepts accept looser evidence ("agents" supports "AI agents"). It only knows `SKILL_TERMS`: extend that list when a new invented claim slips through, and never loosen a tool's `evidence` pattern to make a test pass.
+- The gap list returned by tailoring comes from `posting_terms` (what the posting names and the CV does not show), not from the model's guess; the model's list is only a fallback.
+- Rewrite candidates are chosen by `select_rewrite_candidates(paragraphs, posting_text)`: summary always, plus the bullets showing the most of the posting's named skills (document order kept). Any change to selection, prompts or the guard must bump `TARGETED_PROMPT_VERSION` (now `docx-edits-v4`) so cached documents are not reused.
+- There is no ATS score in the app. Do not report a keyword-coverage figure as one, and do not raise keyword coverage by claiming skills the CV lacks.
 
 **Data and workflow**
 - Jobs have **no DB uniqueness**: duplicate detection is service-level (fingerprint: normalised employer with legal suffix stripped, title, location, canonical URL). A likely duplicate returns `duplicate_review` and stores nothing until the user confirms.
