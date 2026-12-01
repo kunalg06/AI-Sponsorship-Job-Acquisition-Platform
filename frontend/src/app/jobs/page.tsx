@@ -164,7 +164,10 @@ export default function Jobs() {
                   </div>
                   <div className="overflow-x-auto">
                   <table role="table" className="w-full text-left text-sm @max-4xl:block">
-                    <caption className="sr-only">Jobs, sortable by column. Use the Details button on a row for more.</caption>
+                    <caption className="sr-only">
+                      <span className="@max-4xl:hidden">Jobs, sortable by column. Use the Details button on a row for more.</span>
+                      <span className="@4xl:hidden">Jobs. Use the Sort by control to change the order, and the Details button on a row for more.</span>
+                    </caption>
                     <thead role="rowgroup" className="@max-4xl:hidden">
                       <tr role="row" className="border-b border-border">
                         <th scope="col" className="w-8"><span className="sr-only">Details</span></th>
@@ -198,7 +201,7 @@ export default function Jobs() {
                               </td>
                               <td role="cell" className="py-2 pr-3 @max-4xl:py-0 @max-4xl:pr-0"><StageBadge stage={j.workflow_stage} /></td>
                               <td role="cell" className="py-2 text-xs text-muted-foreground @max-4xl:py-0">{new Date(j.created_at).toLocaleDateString("en-GB")}</td>
-                              <td role="cell" className="py-2 text-right @max-4xl:ml-auto @max-4xl:py-0"><Link className="inline-flex min-h-9 items-center px-2 text-sm text-primary underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`} aria-label="Open job">Open</Link></td>
+                              <td role="cell" className="py-2 text-right @max-4xl:ml-auto @max-4xl:py-0"><Link className="inline-flex min-h-9 items-center px-2 text-sm text-primary underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`} aria-label={`Open ${j.job_title}`}>Open</Link></td>
                             </tr>
                             {isOpen && (
                               <tr role="row" id={`job-detail-${j.id}`} className="bg-muted/40 @max-4xl:block">

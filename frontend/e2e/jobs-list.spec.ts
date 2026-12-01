@@ -13,7 +13,7 @@ test.describe("Jobs list", () => {
 
   test("shows the where-jobs-come-from note and every seeded job", async ({ page }) => {
     await expect(page.getByText("come only from postings you paste")).toBeVisible();
-    await expect(page.getByRole("link", { name: J.senior.title })).toBeVisible();
+    await expect(page.getByRole("link", { name: J.senior.title, exact: true })).toBeVisible();
     await expect(page.getByText(ALL)).toBeVisible();
   });
 
@@ -31,7 +31,7 @@ test.describe("Jobs list", () => {
   test("in a narrow window the jobs stack instead of scrolling sideways, and Sort by replaces the headers", async ({ page }) => {
     await page.setViewportSize({ width: 600, height: 900 });
     await page.goto("/jobs");
-    await expect(page.getByRole("link", { name: J.senior.title })).toBeVisible();
+    await expect(page.getByRole("link", { name: J.senior.title, exact: true })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBe(0);
     await expect(page.getByRole("columnheader", { name: /Match/ })).toBeHidden();
@@ -40,10 +40,25 @@ test.describe("Jobs list", () => {
     await expect(page.locator("tbody tr").first().getByRole("link").first()).toHaveText(top.title);
   });
 
+  test("every Open link names its job, and the table caption matches the layout in use", async ({ page }) => {
+    const names = await page.locator("tbody tr a[href^='/jobs/']").evaluateAll((as) => as.map((a) => a.getAttribute("aria-label")).filter(Boolean));
+    expect(names.length).toBeGreaterThan(1);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toContain(`Open ${J.senior.title}`);
+    // wide: sortable columns; narrow: the caption points at the Sort by control instead (the other span is display:none)
+    const wide = page.locator("caption span", { hasText: "sortable by column" });
+    const narrow = page.locator("caption span", { hasText: "Sort by control" });
+    await expect(wide).toBeVisible();
+    await expect(narrow).toBeHidden();
+    await page.setViewportSize({ width: 600, height: 900 });
+    await expect(narrow).toBeVisible();
+    await expect(wide).toBeHidden();
+  });
+
   test("the filter narrows the table and says how many are shown", async ({ page }) => {
     await page.getByLabel("Filter").fill(J.docs.company.split(" ")[0]);
     await expect(page.getByText(ONE)).toBeVisible();
-    await expect(page.getByRole("link", { name: J.docs.title })).toBeVisible();
+    await expect(page.getByRole("link", { name: J.docs.title, exact: true })).toBeVisible();
     await page.getByLabel("Filter").fill("no such company");
     await expect(page.getByText("No jobs match this filter.")).toBeVisible();
   });
@@ -52,7 +67,7 @@ test.describe("Jobs list", () => {
     await expect(page.getByRole("status").filter({ hasText: "1 job needs your review" })).toBeVisible();
     await page.getByLabel("Needs review only").check();
     await expect(page.getByText(ONE)).toBeVisible();
-    await expect(page.getByRole("link", { name: J.platform.title })).toBeVisible();
+    await expect(page.getByRole("link", { name: J.platform.title, exact: true })).toBeVisible();
   });
 
   test("expanding a row shows salary, source and the saved posting link", async ({ page }) => {
