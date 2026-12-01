@@ -255,7 +255,7 @@ def generate_documents(settings: Settings, job_id: int, *, force: bool = False, 
             )
             if template:
                 edits, missing_skills, edit_warnings = generate_targeted_edits(
-                    select_rewrite_candidates(paragraphs), job_block(job["raw_text"], job["company_name"]), provider=provider,
+                    select_rewrite_candidates(paragraphs, job["raw_text"]), job_block(job["raw_text"], job["company_name"]), provider=provider,
                     support_text=_support_text(profile, resume_text),
                 )
                 warnings.extend(edit_warnings)

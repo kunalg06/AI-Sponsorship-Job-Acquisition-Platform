@@ -46,7 +46,7 @@ from google.genai._gaos.lib import compat_errors as genai_errors
 from pydantic import BaseModel, ValidationError
 
 from jobs.atomic_fs import _fsync_directory
-from jobs.grounding import posting_terms, unsupported_claims
+from jobs.grounding import posting_terms, relevance, unsupported_claims
 from jobs.tailor import SHARED_SYSTEM  # same system text as the cover letter call, so Ollama reuses the prompt prefix
 from llm_provider import LLMError, LLMProvider, get_provider
 
@@ -306,7 +306,7 @@ def write_plain_docx(text: str, out_path: str | Path) -> None:
 # returns only the ones it changes, so the output is a few hundred tokens and a rewrite can never
 # touch a heading, a job-title line or contact details.
 
-TARGETED_PROMPT_VERSION = "docx-edits-v3"
+TARGETED_PROMPT_VERSION = "docx-edits-v4"
 MAX_REWRITE_CANDIDATES = 8
 MIN_CANDIDATE_CHARS = 70
 EDITS_MAX_TOKENS = 700
@@ -322,12 +322,17 @@ class TargetedEdits(BaseModel):
     missing_skills: list[str]
 
 
-def select_rewrite_candidates(paragraphs: list[SourceParagraph]) -> list[SourceParagraph]:
+def select_rewrite_candidates(
+    paragraphs: list[SourceParagraph], posting_text: str | None = None
+) -> list[SourceParagraph]:
     """Deterministic and structural: the summary paragraph(s) and the achievement bullets under
-    experience / project sections, in document order (so the most recent roles come first),
-    capped. Skills lists, contact lines, headings, job-title lines, education, certificates and
-    URL lines are never offered to the model."""
-    out = []
+    experience / project sections, capped. Skills lists, contact lines, headings, job-title lines,
+    education, certificates and URL lines are never offered to the model.
+
+    Without a posting the first ones in document order are offered (most recent roles first). With a
+    posting, the ones that already show the most of the posting's named skills are offered instead
+    (ties keep document order), still returned in document order. The summary is always kept."""
+    eligible = []
     for p in paragraphs:
         t = p.text.strip()
         if len(t) < MIN_CANDIDATE_CHARS or "http" in t.lower() or "@" in t:
@@ -336,10 +341,15 @@ def select_rewrite_candidates(paragraphs: list[SourceParagraph]) -> list[SourceP
         in_summary = any(k in sec for k in ("SUMMARY", "PROFILE", "OBJECTIVE")) and not p.is_bullet
         in_experience = p.is_bullet and any(k in sec for k in ("EXPERIENCE", "PROJECT", "EMPLOYMENT"))
         if in_summary or in_experience:
-            out.append(p)
-        if len(out) >= MAX_REWRITE_CANDIDATES:
-            break
-    return out
+            eligible.append((p, in_summary))
+    if not posting_text:
+        return [p for p, _ in eligible[:MAX_REWRITE_CANDIDATES]]
+    ranked = sorted(
+        range(len(eligible)),
+        key=lambda i: (not eligible[i][1], -relevance(eligible[i][0].text, posting_text), i),
+    )
+    keep = sorted(ranked[:MAX_REWRITE_CANDIDATES])
+    return [eligible[i][0] for i in keep]
 
 
 def _ask(provider, prompt: str, max_tokens: int) -> TargetedEdits:

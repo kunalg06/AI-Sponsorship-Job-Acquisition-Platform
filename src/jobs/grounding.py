@@ -143,6 +143,14 @@ def unsupported_claims(new_text: str, original_text: str, support_text: str) -> 
     return claims
 
 
+def relevance(paragraph_text: str, posting_text: str) -> int:
+    """How many vocabulary terms the posting names that this paragraph already shows (by the looser
+    evidence pattern). Used to offer the model the bullets that have something to reword toward."""
+    return sum(
+        1 for term in SKILL_TERMS if _present(term, posting_text) and term.evidence.search(paragraph_text)
+    )
+
+
 def posting_terms(posting_text: str, support_text: str, *, limit: int = 12) -> tuple[list[str], list[str]]:
     """(supported, unsupported): the vocabulary terms the posting mentions, split by whether the
     resume supports them, most-mentioned first. The unsupported list is the honest gap list."""

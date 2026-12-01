@@ -127,4 +127,26 @@ def test_a_shortened_retry_that_adds_a_claim_is_not_applied_either():
 
 
 def test_the_prompt_version_changed_so_old_cached_documents_are_not_reused():
-    assert TARGETED_PROMPT_VERSION == "docx-edits-v3"
+    assert TARGETED_PROMPT_VERSION == "docx-edits-v4"
+
+
+# --- which bullets are offered ----------------------------------------------------------------
+
+from jobs.docx_tailor import MAX_REWRITE_CANDIDATES, select_rewrite_candidates
+
+
+def _bullet(i, text):
+    return SourceParagraph(index=i, text=text.ljust(80, "."), section="EXPERIENCE", is_bullet=True)
+
+
+def test_with_a_posting_the_bullets_that_show_its_skills_are_offered_in_document_order():
+    filler = [_bullet(i, f"Handled routine office task number {i} for the team") for i in range(1, 11)]
+    relevant = _bullet(20, "Built RAG pipelines and tool-calling agents for document search")
+    summary = SourceParagraph(index=0, text="Engineer with a track record of delivery.".ljust(80, "."), section="SUMMARY")
+    paras = [summary, *filler, relevant]
+    posting = "We need RAG and AI agents experience."
+    offered = [p.index for p in select_rewrite_candidates(paras, posting)]
+    assert len(offered) == MAX_REWRITE_CANDIDATES
+    assert 20 in offered and 0 in offered  # the relevant bullet is pulled in, the summary stays
+    assert offered == sorted(offered)
+    assert 20 not in [p.index for p in select_rewrite_candidates(paras)]  # without a posting: first N only
