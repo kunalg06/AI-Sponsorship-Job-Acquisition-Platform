@@ -19,7 +19,7 @@ gateDecision: 'PASS'
 
 > **Update, same day.** First run: P0 25%, P1 56%, overall 41%. Then: SPEC FR-04 and FR-05 were revised to match what shipped (your decision), and 3 test files were added or extended (`tests/test_boundaries.py`, 8 tests; one FR-04 timestamp test). All four of those items are now FULL, so **P0 is 100%**. **Second update:** FR-01 (register download and import record, 5 tests, plus a small `register_imports` table) and FR-07 (a browser test of upload CV, generate, download and reuse, through a stand-in model server) are now FULL too. NFR-02 stays PARTIAL because I found a real gap: stages record when they *finish* and fail, not when they *start*. P1 is now 89%, overall 76%. The tables below show the current state.
 
-> **Fourth update (2026-12-01).** Four product changes landed since: undo for Applied/Discarded (with a guard that rejects undo on an undecided job), the Jobs list that stacks by container width with named links, hidden column labels and a caption per layout, the job-page verdict sentence, and `mcp` 2.x. The SPEC does not mention any of them, so they are traced under "Beyond the SPEC" below and **do not enter the gate math**. Against the SPEC itself nothing moved: P0 100%, P1 100%, overall 82% (14 of 17 FULL). NFR-05 stays PARTIAL, but one of its gaps (mobile width) is now asserted. One new gap: the verdict sentence has **no direct test** (N-02).
+> **Fourth update (2026-12-01).** Four product changes landed since: undo for Applied/Discarded (with a guard that rejects undo on an undecided job), the Jobs list that stacks by container width with named links, hidden column labels and a caption per layout, the job-page verdict sentence, and `mcp` 2.x. The SPEC does not mention any of them, so they are traced under "Beyond the SPEC" below and **do not enter the gate math**. Against the SPEC itself nothing moved: P0 100%, P1 100%, overall 82% (14 of 17 FULL). NFR-05 stays PARTIAL, but one of its gaps (mobile width) is now asserted. One new gap, the verdict sentence having **no direct test** (N-02), was closed the same day by `frontend/e2e/verdict-sentence.spec.ts` (8 tests).
 
 > **Third update:** NFR-02 is FULL. Each stage now records when it *started* (new columns `sponsor_started_at`, `salary_started_at`, `match_started_at`, shown as `stage_times` in the job detail), as well as when it finished (`*_checked_at`) and when it failed (`stage_error.at`). Four tests assert the order, the failed-retry case, stages that did not run, and that an older database gains the columns. P1 is now 100% and overall 82%, so the gate is **PASS**.
 
@@ -34,10 +34,10 @@ gateDecision: 'PASS'
 ## Method
 
 - Oracle: SPEC FR-01..FR-11, NFR-01..NFR-05, plus §13 (human-approval boundaries) as one item (`SEC-13`). §14 acceptance criteria are traced separately below. §12's fixture list was used as a checklist.
-- Mapped against 35 files under `tests/` (488 test functions, 513 cases) and 10 Playwright specs (40 tests). Test files were read by name and by targeted greps; I verified each suspected gap in the code before recording it (evidence column).
+- Mapped against 35 files under `tests/` (488 test functions, 513 cases) and 11 Playwright specs (48 tests). Test files were read by name and by targeted greps; I verified each suspected gap in the code before recording it (evidence column).
 - Statuses: **FULL** = every bullet of the requirement is asserted; **PARTIAL** = some bullets asserted, some not; **INTEGRATION-ONLY** = tested through the API/service but never through the UI the user uses; **NONE** = nothing. Gate math counts FULL only.
 - Priorities (project-specific, P0 = could harm the user or break a hard rule in SPEC): P0 = never-invent / never-guess sponsor, privacy, human-approval boundaries; P1 = core workflow; P2 = supporting.
-- Run for this refresh: pytest **513 passed** (re-run during this report). Browser **40 passed**, run earlier on 2026-12-01 on the same frontend code; only Python and docs changed afterwards. Not run: a real screen reader, the real model, `start.ps1` as a test.
+- Run for this refresh: pytest **513 passed** (re-run during this report). Browser **48 passed** (the full suite, run after adding the verdict-sentence spec). Not run: a real screen reader, the real model, `start.ps1` as a test.
 
 ## Traceability matrix
 
@@ -79,7 +79,7 @@ gateDecision: 'PASS'
 | 12 | Tracking and day 3/7/14 reminders, nothing sent | ✅ | FR-09. |
 | 13 | Existing MCP tools work | ✅ | `test_mcp_server.py`, `test_mcp_tools.py` (21 with the 2.x rename): tool list and calls, in process. Now on `mcp` 2.3.0 (`MCPServer`); a real stdio session was checked by hand on 2026-12-01 and is **not automated**. |
 | 14 | No auto-submit, no sending, no prohibited scraping | ✅ | SEC-13: asserted by `tests/test_boundaries.py`. |
-| 15 | Tests pass; documented failure cases handled | ✅ | 513 pytest + 40 browser; §12 fixtures covered (below). |
+| 15 | Tests pass; documented failure cases handled | ✅ | 513 pytest + 48 browser; §12 fixtures covered (below). |
 | 16 | Vercel deferred | ✅ | Phase 7 not started. |
 
 ### SPEC §12 fixture checklist
@@ -93,7 +93,7 @@ These behaviours shipped after the SPEC was written and have no requirement ID. 
 | ID | Behaviour | Pri | Coverage | Tests (level) | Gaps |
 | --- | --- | --- | --- | --- | --- |
 | N-01 | **Undo** of Applied/Discarded: clears status, date and reminders; stage derived; audited; web-only; undecided job rejected (409) | P1 | **FULL** | `test_documents_workflow.py` (7: takes back applied and removes reminders, takes back a discard, restores the documents stage, audited and unknown job rejected, undecided job rejected and stage untouched, not an MCP action, API accepts `undo`) (unit/API); `applications.spec.ts` (undo a discard, status and message) (E2E) | Not tested: a failed stage write after the clear (two connections; a retry repairs it); undo of a job still being scored. |
-| N-02 | **Verdict sentence** on the job page (what is known and unknown; never rates a job or claims eligibility) | P1 | **NONE** (no direct test) | `job-detail.spec.ts` covers the surrounding page, not this sentence | Nothing asserts its wording rules (sponsor, match against the advisory line, salary as stated). It is the one place the UI summarises a job, so a regression could rate or reassure. |
+| N-02 | **Verdict sentence** on the job page (what is known and unknown; never rates a job or claims eligibility) | P1 | **FULL** | `verdict-sentence.spec.ts` (8: register match says a licence exists and not a promise, not-on-register and no salary stated as facts, approximate match below the line, a score exactly on the line, still being scored, your own override attributed to you (2), and a rule test over every seeded job: three clauses, no rating, prediction or eligibility wording) (E2E) | Checked by mutation: making the not-on-register wording rate the job fails two of the eight. Not covered: a job with no score that is not being scored ("there is no match score"). |
 | N-03 | **Stacked Jobs list** by container width, Sort by select, explicit roles, `Open <title>` links, per-layout caption, hidden column labels | P2 | **FULL** (against DOM and layout) | `jobs-list.spec.ts` (narrow window, link names and caption, column labels) (E2E); `keyboard.spec.ts` (4) | A real screen reader (Narrator) has not been run; announcements are asserted only through the DOM. |
 | N-04 | **`mcp` 2.x** (`MCPServer`, four tools unchanged) | P1 | **FULL** in process | `test_mcp_server.py` (2), `test_mcp_tools.py` (19) | No automated stdio session. The 2026-12-01 check was by hand. |
 
@@ -115,14 +115,13 @@ These behaviours shipped after the SPEC was written and have no requirement ID. 
 - **FR-10 Roadmap (P2, PARTIAL):** "evaluate a proposed new goal" is unit-tested but reachable only from the CLI (`roadmap/cli.py`); editing the roadmap itself is not tested.
 - **NFR-05 Accessibility (P2, PARTIAL):** visible focus, status-not-by-colour, reduced motion (the CSS exists), long names/URLs, mobile width and measured contrast are not asserted.
 - Real-model output quality (grounding, "do not invent") is not tested, by design.
-- **N-02 (beyond the SPEC):** the job-page verdict sentence has no test (see above).
 - **N-04:** the MCP server is tested in process only; a stdio smoke test would catch an SDK change at the transport level.
 - **Manual and pending:** a Narrator pass over the stacked Jobs list.
 
 ## Recommendations
 
-1. Run `bmad-testarch-ci` so the 513 pytest and 40 browser tests, and the boundary tests, run on every push. There is still no `.github/workflows`; that remains the main thing missing.
-2. Add a unit test for the verdict sentence (N-02): sponsor confirmed / approximate / unverified / overridden, match above and below the advisory line, salary stated and absent, and that none of the wording rates the job. It is small and it guards a safety rule.
+1. Run `bmad-testarch-ci` so the 513 pytest and 48 browser tests, and the boundary tests, run on every push. There is still no `.github/workflows`; that remains the main thing missing.
+2. ~~Add a unit test for the verdict sentence (N-02): sponsor confirmed / approximate / unverified / overridden, match above and below the advisory line, salary stated and absent, and that none of the wording rates the job. It is small and it guards a safety rule.~~ **Done** (`verdict-sentence.spec.ts`).
 3. Add the undo behaviour to SPEC FR-09 and §7.4 ("web only, not an MCP tool"), so the oracle covers it and N-01 can become a requirement.
 4. Optional, in order of value: the NFR-05 checks (focus, reduced motion, long text), the FR-08 browser test, then decide whether FR-10's goal evaluation belongs in the app or stays a CLI.
 5. If `tests/test_boundaries.py` ever fails, treat it as a prompt to decide, not to edit the test.
@@ -131,7 +130,7 @@ These behaviours shipped after the SPEC was written and have no requirement ID. 
 
 ```
 Decision: PASS
-Reason:   P0 100% (required 100%); P1 100% (target 90%); overall 82% (min 80%). High-confidence formal oracle. Beyond-SPEC items (N-01..N-04) are informational; N-02 has no test.
+Reason:   P0 100% (required 100%); P1 100% (target 90%); overall 82% (min 80%). High-confidence formal oracle. Beyond-SPEC items (N-01..N-04) are informational and all have tests.
 Waiver:   none used.
-Re-run:   after any SPEC change (add undo first), or when FR-08/FR-10/NFR-05 or N-02 are addressed.
+Re-run:   after any SPEC change (add undo first), or when FR-08/FR-10/NFR-05 are addressed.
 ```

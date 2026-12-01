@@ -97,7 +97,7 @@
   },
   "tests": {
     "pytest_cases": 513,
-    "playwright": 40,
+    "playwright": 48,
     "added_after_first_run": 23
   }
 }

@@ -36,7 +36,7 @@
   "waived": false,
   "critical_gaps": [],
   "report": "_bmad-output/test-artifacts/traceability-matrix.md",
-  "notes": "Re-evaluated 2026-12-01 after undo, the stacked Jobs list and mcp 2.x. SPEC coverage unchanged; remaining non-FULL items are all P2: FR-08, FR-10, NFR-05. Beyond-SPEC items traced informationally; N-02 (job-page verdict sentence) has no direct test.",
+  "notes": "Re-evaluated 2026-12-01 after undo, the stacked Jobs list and mcp 2.x. SPEC coverage unchanged; remaining non-FULL items are all P2: FR-08, FR-10, NFR-05. Beyond-SPEC items N-01..N-04 are all covered; N-02 (job-page verdict sentence) was closed by verdict-sentence.spec.ts.",
   "beyond_spec": [
     {
       "id": "N-01",
@@ -44,7 +44,7 @@
     },
     {
       "id": "N-02",
-      "coverage": "NONE"
+      "coverage": "FULL"
     },
     {
       "id": "N-03",
