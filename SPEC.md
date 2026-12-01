@@ -212,6 +212,10 @@ The application must not present immigration eligibility as legal advice or impl
   - `APPLIED`
   - `DISCARDED`
 - Record status changes and timestamps.
+- The user may take back either decision (**undo**). The job returns to undecided, its follow-up reminders are removed, and nothing else about the job (sponsor result, salary, match, documents) changes. Its workflow stage is recomputed from what the job has (see section 8), never restored from memory.
+  - Undo is recorded in the same audit log as the original action.
+  - Undo is available in the web app only; it is not an MCP tool.
+  - Undoing a job that is neither applied nor discarded is refused and changes nothing.
 - After Applied, surface follow-up reminders at day 3, day 7, and day 14.
 - Reminders are local notifications/dashboard items with a draft where appropriate; never auto-send.
 - Avoid duplicate reminders when the scheduler runs more than once.
@@ -373,6 +377,7 @@ Generated documents should live under a configurable local output directory, out
   - `check_salary_threshold`
   - `track_application`
   - `list_applications`
+- `track_application` accepts only `applied` and `discarded`. Undo (FR-09) is a web-app action and is deliberately not exposed through MCP, so an autonomous client cannot reverse a decision the user made.
 - Keep MCP wrappers thin and delegate to the same domain/service functions.
 - Do not make MCP a prerequisite for the web UI.
 - Do not duplicate business logic in MCP handlers.
@@ -402,6 +407,8 @@ Each job should have independently recorded processing stages, for example:
 10. `APPLIED` or `DISCARDED`
 
 Failures should be represented explicitly with stage, error category, retryability, and timestamp. A job may be held at `REVIEW_REQUIRED` when required information is missing.
+
+Taking back `APPLIED` or `DISCARDED` (FR-09) returns a job to `DOCUMENTS_GENERATED` if it has generated documents, otherwise to `READY_FOR_USER_REVIEW`, or to `REVIEW_REQUIRED` while a field still needs the user.
 
 The state model must not imply that a job is legally eligible merely because it passed one check.
 
@@ -586,7 +593,7 @@ V1 is accepted when all of the following are true:
 9. Match scores and explanations are available and imported scores remain separate.
 10. CV, cover-letter, and outreach drafts can be generated through local Ollama/Qwen.
 11. Generated documents are stored locally and can be reviewed before use.
-12. Application tracking and day 3/7/14 reminders work without sending messages.
+12. Application tracking, undo of either decision, and day 3/7/14 reminders work without sending messages.
 13. Existing MCP tools continue to work.
 14. No automatic application submission, message sending, or prohibited scraping exists.
 15. Tests pass and the documented failure cases are handled.

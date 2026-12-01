@@ -122,7 +122,7 @@ These behaviours shipped after the SPEC was written and have no requirement ID. 
 
 1. ~~Run `bmad-testarch-ci` so the 513 pytest and 48 browser tests, and the boundary tests, run on every push.~~ **Done 2026-12-01** (PR #26, merged as `b9cdc66`): `.github/workflows/test.yml` runs pytest, `tsc` and the Playwright suite on every push and pull request to `master`, with a weekly burn-in and a single "CI gate" job. The first run found two tests that need LibreOffice on the runner; with it installed, all 513 and 48 pass. **Still to do by hand:** make "CI gate" a required check on `master` in GitHub.
 2. ~~Add a unit test for the verdict sentence (N-02): sponsor confirmed / approximate / unverified / overridden, match above and below the advisory line, salary stated and absent, and that none of the wording rates the job. It is small and it guards a safety rule.~~ **Done** (`verdict-sentence.spec.ts`).
-3. Add the undo behaviour to SPEC FR-09 and §7.4 ("web only, not an MCP tool"), so the oracle covers it and N-01 can become a requirement.
+3. ~~Add the undo behaviour to SPEC FR-09 and §7.4 ("web only, not an MCP tool"), so the oracle covers it and N-01 can become a requirement.~~ **Done 2026-12-01:** undo is now in SPEC FR-09, §7.4, §8 and acceptance criterion 12. N-01's tests now trace to FR-09 directly; on the next full re-run, fold N-01 into the FR-09 row (it stays FULL).
 4. Optional, in order of value: the NFR-05 checks (focus, reduced motion, long text), the FR-08 browser test, then decide whether FR-10's goal evaluation belongs in the app or stays a CLI.
 5. If `tests/test_boundaries.py` ever fails, treat it as a prompt to decide, not to edit the test.
 
