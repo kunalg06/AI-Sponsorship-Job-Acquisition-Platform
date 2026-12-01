@@ -55,10 +55,19 @@ jobs:
 
       # Two tests render a real DOCX to PDF through LibreOffice (tests/test_pdf_export.py fails on purpose
       # when CI is set and soffice is missing), so the runner needs it.
+      # The Ubuntu mirrors time out now and then (a run failed on security.ubuntu.com), so apt retries each
+      # download, and the whole install is attempted up to three times before the job fails.
       - name: Install LibreOffice (PDF rendering)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libreoffice-writer
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-writer; then
+              break
+            fi
+            echo "apt failed (attempt $attempt of 3); retrying in 15 seconds"
+            sleep 15
+          done
+          command -v soffice >/dev/null || { echo "LibreOffice is not installed after 3 attempts"; exit 1; }
           soffice --version
 
       - name: Run pytest
@@ -126,7 +135,18 @@ jobs:
       # playwright.config.ts uses channel "chrome" (the installed Chrome), so install that channel.
       - name: Install Chrome for Playwright
         working-directory: frontend
-        run: npx playwright install --with-deps chrome
+        run: |
+          # --with-deps installs system packages through apt, which retries here the same way as above.
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chrome; then
+              exit 0
+            fi
+            echo "Chrome install failed (attempt $attempt of 3); retrying in 15 seconds"
+            sleep 15
+          done
+          echo "Chrome could not be installed after 3 attempts"
+          exit 1
 
       # The config starts its own stack on ports 3100/8100/11500 (seeded folder, stand-in model server).
       - name: Run browser tests
@@ -176,7 +196,18 @@ jobs:
 
       - name: Install Chrome for Playwright
         working-directory: frontend
-        run: npx playwright install --with-deps chrome
+        run: |
+          # --with-deps installs system packages through apt, which retries here the same way as above.
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chrome; then
+              exit 0
+            fi
+            echo "Chrome install failed (attempt $attempt of 3); retrying in 15 seconds"
+            sleep 15
+          done
+          echo "Chrome could not be installed after 3 attempts"
+          exit 1
 
       # Each pass starts its own stack and re-seeds the throwaway data folder, so repeats are independent.
       - name: Repeat the browser suite
