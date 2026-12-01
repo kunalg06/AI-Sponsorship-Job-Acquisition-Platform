@@ -154,6 +154,14 @@ def document_file(settings: Settings, doc_id: int) -> Optional[Path]:
     return path
 
 
+def _support_text(profile, resume_text: str) -> str:
+    """Everything the candidate honestly has, for the grounding check on resume rewrites: the whole
+    resume plus the parsed profile's own skills, domains, roles and summary."""
+    if profile is None:
+        return resume_text
+    return "\n".join([resume_text, profile.summary, *profile.core_skills, *profile.domains, *profile.past_roles])
+
+
 def _candidate_summary(profile, resume_text: str) -> str:
     """A compact description of the candidate for the cover letter prompt: the parsed profile when
     there is one (small, so the model reads less), otherwise the start of the resume text."""
@@ -247,7 +255,8 @@ def generate_documents(settings: Settings, job_id: int, *, force: bool = False, 
             )
             if template:
                 edits, missing_skills, edit_warnings = generate_targeted_edits(
-                    select_rewrite_candidates(paragraphs), job_block(job["raw_text"], job["company_name"]), provider=provider
+                    select_rewrite_candidates(paragraphs), job_block(job["raw_text"], job["company_name"]), provider=provider,
+                    support_text=_support_text(profile, resume_text),
                 )
                 warnings.extend(edit_warnings)
         except SystemExit as exc:
