@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import type { SponsorshipLevel } from "@/lib/api";
 
 // Presentation only: maps backend status strings to a label plus tone.
 // Status is always shown as text, never by colour alone.
@@ -34,6 +35,16 @@ const OVERRIDE: Record<string, string> = { confirmed: "You confirmed sponsorship
 export const SponsorBadge = ({ status, override }: { status: string | null; override?: string | null }) =>
   override ? <Badge tone="ok" className={HEAVY}>{OVERRIDE[override] ?? override}</Badge> : pick(SPONSOR, status);
 
+const ADVERT: Record<SponsorshipLevel, [string, Tone]> = {
+  refused: ["Advert: no sponsorship", "bad"],
+  right_to_work: ["Advert: needs right to work", "warn"],
+};
+
+// What the advert says, shown beside the register result and never merged with it. Nothing is shown when the
+// advert says nothing: silence is not an offer to sponsor.
+export const AdvertBadge = ({ flag }: { flag: SponsorshipLevel | null | undefined }) =>
+  flag ? <Badge tone={ADVERT[flag][1]} className={HEAVY}>{ADVERT[flag][0]}</Badge> : null;
+
 // Plain-language names for the workflow stages (SPEC section 8). Unknown stages fall back to the raw name, lowercased.
 const STAGE: Record<string, string> = {
   RECEIVED: "Received",
@@ -67,4 +78,6 @@ export const SPONSOR_LEGEND: [string, string][] = [
   ["Skipped", "The posting says it is remote from anywhere with no UK work authorisation required, so the register was not checked."],
   ["You confirmed / You flagged", "Your own decision, recorded on the job. The register result stays visible on the job page."],
   ["Not checked", "No sponsor check has run for this job yet."],
+  ["Advert: no sponsorship", "The posting text says sponsorship is not offered. Open the job to read the sentence."],
+  ["Advert: needs right to work", "The posting asks for an existing right to work and no offer of sponsorship was recognised. No advert badge does not mean the employer will sponsor."],
 ];

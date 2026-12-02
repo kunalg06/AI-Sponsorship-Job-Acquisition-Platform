@@ -290,6 +290,8 @@
 - source_spec: none
   summary: The app has no check for a job description that explicitly states the employer will NOT sponsor this role. `_run_sponsor_check` only matches the company against the register, so a licensed sponsor advertising a non-sponsored req scores CONFIRMED and flows through tailoring and outreach as a normal candidate.
   evidence: Found 2026-08-24 comparing the Drive tracker's Match % against `jobs.match_score`. The tracker flags two rows `DOES NOT SPONSOR THIS ROLE` from JD text alone - Kubrick Group "AI Engineer - Agentic AI" (91%) and Addepar "Staff Software Engineer - Reference Data" (83%). Kubrick is job #27 in `jobs.db` with no such flag; its sponsor verdict comes only from the register lookup. This is the one thing the spreadsheet pipeline does better than the app, and it is a hard gate: applying to an explicitly non-sponsoring req cannot succeed regardless of match score. Likely needs a cheap keyword/regex pass over `raw_text` (e.g. "unable to sponsor", "no visa sponsorship", "must have existing right to work") surfacing a caveat, rather than a new LLM call - see [[feedback-simple-auditable-solutions]] in the user's memory.
+  status: done 2026-12-02
+  resolution: Implemented via `_bmad-output/implementation-artifacts/spec-no-sponsorship-warning.md` - `src/jobs/sponsorship_statement.py` warns with the quoted sentence; it does not block anything.
 
 ## Deferred from: code review (2026-12-02)
 

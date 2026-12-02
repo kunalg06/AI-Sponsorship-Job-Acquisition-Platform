@@ -42,7 +42,7 @@ from llm_provider import LLMProvider, get_provider
 from mcp_server.tools import ensure_audit_table, record_job_deletion
 from resume.db import connect as connect_profile, get_latest_narrative, get_latest_profile, get_latest_raw_resume_text
 from roadmap import db as roadmap_db
-from services.jobs import IntakeError
+from services.jobs import IntakeError, with_sponsorship_flag
 from services.settings import Settings
 
 DOCUMENTS_GENERATED = "DOCUMENTS_GENERATED"
@@ -126,7 +126,7 @@ def recent_applications(settings: Settings, limit: int = 30) -> list[dict]:
     try:
         jobs = conn.execute(
             """SELECT id, job_title, company_name, location, salary_raw, apply_url, applied_at, sponsor_status,
-                      sponsor_override, match_score
+                      sponsor_override, match_score, raw_text
                FROM jobs WHERE applied_status = 'applied' ORDER BY applied_at DESC, id DESC LIMIT ?""",
             (limit,),
         ).fetchall()
@@ -139,7 +139,7 @@ def recent_applications(settings: Settings, limit: int = 30) -> list[dict]:
             folder = None
             for row in conn.execute("SELECT path FROM generated_documents WHERE job_id = ? ORDER BY id DESC LIMIT 1", (job["id"],)):
                 folder = str(Path(row["path"]).parent.parent)
-            out.append(dict(job) | {"documents": list(latest.values()), "folder": folder})
+            out.append(with_sponsorship_flag(dict(job)) | {"documents": list(latest.values()), "folder": folder})
         return out
     finally:
         conn.close()

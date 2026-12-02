@@ -11,7 +11,7 @@ const root = path.resolve(process.cwd(), "..");
 const MODEL = process.env.FAKE_OLLAMA_URL ?? "http://127.0.0.1:11500";
 const DATA_DIR = process.env.E2E_DATA_DIR ?? path.join(root, ".e2e-data");
 
-const ADDS_DATA = /(digest-import|generate-documents|delete-job)\.spec\.ts/;
+const ADDS_DATA = /(digest-import|generate-documents|delete-job|sponsorship-warning)\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -33,7 +33,7 @@ export default defineConfig({
   },
   projects: [
     // Everything except the specs that add data (a digest import adds jobs; generate-documents uploads a CV, which
-    // the Profile specs assert is absent; delete-job creates and removes jobs). Those run afterwards in their own project.
+    // the Profile specs assert is absent; delete-job and sponsorship-warning create and remove jobs). Those run afterwards in their own project.
     { name: "chrome", testIgnore: ADDS_DATA, use: { ...devices["Desktop Chrome"], channel: "chrome" } },
     { name: "imports", testMatch: ADDS_DATA, dependencies: ["chrome"], use: { ...devices["Desktop Chrome"], channel: "chrome" } },
   ],

@@ -11,7 +11,7 @@ import { DeleteConfirm } from "@/components/delete-job";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Field, inputClass } from "@/components/ui/field";
 import { SortHeader, type SortDir } from "@/components/sort-header";
-import { SPONSOR_LEGEND, SponsorBadge, StageBadge } from "@/components/verdicts";
+import { AdvertBadge, SPONSOR_LEGEND, SponsorBadge, StageBadge } from "@/components/verdicts";
 import { api, ApiError, type DuplicateRef, type Extraction, type ImportReport, type JobRow } from "@/lib/api";
 import { PageHeader } from "@/components/ui/page-header";
 import { needsReview } from "@/lib/job-rules";
@@ -201,7 +201,7 @@ export default function Jobs() {
                                 <Link className="inline-flex min-h-9 items-center font-medium text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`}>{j.job_title}</Link>
                                 <div className="text-xs text-muted-foreground">{j.company_name ?? "Employer not identified"}{j.location ? ` - ${j.location}` : ""}</div>
                               </td>
-                              <td role="cell" className="py-2 pr-3 @max-4xl:ml-11 @max-4xl:py-0 @max-4xl:pr-0"><span className="sr-only @4xl:hidden">Sponsor: </span><SponsorBadge status={j.sponsor_status} override={j.sponsor_override} /></td>
+                              <td role="cell" className="py-2 pr-3 @max-4xl:ml-11 @max-4xl:py-0 @max-4xl:pr-0"><span className="sr-only @4xl:hidden">Sponsor: </span><span className="inline-flex flex-wrap items-center gap-1"><SponsorBadge status={j.sponsor_status} override={j.sponsor_override} /><AdvertBadge flag={j.sponsorship_flag} /></span></td>
                               <td role="cell" className="py-2 pr-3 @max-4xl:py-0 @max-4xl:pr-0">
                                 <span className="sr-only @4xl:hidden">Match: </span>
                                 {j.match_score !== null ? <Badge tone={j.match_score >= MATCH_ADVISORY_LINE ? "ok" : "warn"}>{j.match_score}% match</Badge> : <Badge>{j.workflow_stage === "SALARY_CHECKED" ? "Scoring..." : "Not scored"}</Badge>}

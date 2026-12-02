@@ -27,6 +27,7 @@ from jobs.db import (
 from jobs.extract import JobExtraction, extract_job
 from jobs.match_score import MATCH_THRESHOLD, PROMPT_VERSION as MATCH_PROMPT_VERSION, match_verdict, score_job_match
 from jobs.sponsor_check import check_sponsor_status
+from jobs.sponsorship_statement import sponsorship_statement
 from llm_provider import LLMProvider
 from register.db import connect as connect_register
 from resume.db import connect as connect_profile, get_latest_profile
@@ -326,13 +327,20 @@ def list_jobs(settings: Settings, limit: int = 100) -> list[dict]:
     try:
         rows = conn.execute(
             """SELECT id, job_title, company_name, location, source, apply_url, workflow_stage, sponsor_status,
-                      salary_raw, match_score, imported_match_score, applied_status, sponsor_override, created_at
+                      salary_raw, match_score, imported_match_score, applied_status, sponsor_override, created_at, raw_text
                FROM jobs ORDER BY id DESC LIMIT ?""",
             (limit,),
         ).fetchall()
-        return [dict(r) for r in rows]
+        return [with_sponsorship_flag(dict(r)) for r in rows]
     finally:
         conn.close()
+
+
+def with_sponsorship_flag(row: dict) -> dict:
+    """Swap a list row's posting text for what it says about sponsorship (the level only)."""
+    found = sponsorship_statement(row.pop("raw_text"))
+    row["sponsorship_flag"] = found["level"] if found else None
+    return row
 
 
 def job_detail(settings: Settings, job_id: int) -> Optional[dict]:
@@ -369,6 +377,8 @@ def job_detail(settings: Settings, job_id: int) -> Optional[dict]:
                 "town_city": job["sponsor_matched_town_city"], "county": job["sponsor_matched_county"],
                 "checked_at": job["sponsor_checked_at"],
             },
+            # What the advert itself says; the register result above is about the employer only.
+            "sponsorship_statement": sponsorship_statement(job["raw_text"]),
             "salary": {"text": (job["salary_raw"] or "").strip() or None},
             # When each stage started and finished (null until it has run). A failed stage has a start and
             # no finish; its failure time is stage_error.at.

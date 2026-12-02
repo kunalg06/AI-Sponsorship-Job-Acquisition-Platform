@@ -161,6 +161,7 @@ Rules:
 - A register match confirms that the organization holds a relevant licence; it does **not** confirm that the employer will sponsor this specific vacancy.
 - Preserve the matched register row/name and explain fuzzy matches.
 - Allow a user override with an audit record and timestamp.
+- Show what the advert itself says, beside the register result and never merged with it: a statement that sponsorship is not offered, or a requirement for an existing right to work with no offer of sponsorship. Found by a fixed phrase list (no model), quoted from the posting, a warning only. No warning never means the employer will sponsor. (Added 2026-12-02.)
 
 ### FR-05 — Salary and SOC eligibility
 

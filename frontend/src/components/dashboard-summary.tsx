@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 import { api } from "@/lib/api";
 import { needsReview } from "@/lib/job-rules";
-import { SponsorBadge } from "@/components/verdicts";
+import { AdvertBadge, SponsorBadge } from "@/components/verdicts";
 import { useApi } from "@/lib/use-api";
 import { cn } from "@/lib/utils";
 
@@ -79,6 +79,7 @@ export function DashboardSummary() {
                 <Link className="inline-flex min-h-9 items-center font-medium text-primary underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`}>{j.job_title}</Link>
                 <span className="text-muted-foreground">{j.company_name ?? "Employer not identified"}</span>
                 <SponsorBadge status={j.sponsor_status} override={j.sponsor_override} />
+                <AdvertBadge flag={j.sponsorship_flag} />
               </li>
             ))}
           </ul>

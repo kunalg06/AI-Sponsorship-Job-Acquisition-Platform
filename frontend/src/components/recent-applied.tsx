@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardTitle } from "@/components/ui/card";
-import { SponsorBadge } from "@/components/verdicts";
+import { AdvertBadge, SponsorBadge } from "@/components/verdicts";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 
@@ -43,6 +43,7 @@ export function RecentlyApplied({ compact = false, title = "Recently applied", f
               <span>at {a.company_name ?? "employer not identified"}</span>
               <span className="text-muted-foreground">applied {new Date(a.applied_at).toLocaleDateString("en-GB")}</span>
               <SponsorBadge status={a.sponsor_status} override={a.sponsor_override} />
+              <AdvertBadge flag={a.sponsorship_flag} />
               {a.match_score !== null && <Badge>{a.match_score}% match</Badge>}
               {followUpDue?.has(a.id) && <Badge tone="warn">follow-up due</Badge>}
             </div>

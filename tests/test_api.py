@@ -365,3 +365,53 @@ def test_a_lookup_bug_inside_delete_is_a_server_error_not_a_404(client, settings
     monkeypatch.setattr(doc_service, "delete_job_application", broken)
     with pytest.raises(IndexError):
         client.post(f"/api/jobs/{job_id}/delete", json={})
+
+
+# ---- what the advert says about sponsorship
+
+
+def _set_posting(settings, job_id, text):
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        conn.execute("UPDATE jobs SET raw_text = ? WHERE id = ?", (text, job_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_a_stored_job_carries_the_adverts_refusal_in_list_detail_and_recent_without_a_rerun(client, settings):
+    _seed_sponsor(settings, "Acme Limited")
+    refusing = _seed_job(settings)
+    silent = _seed_job(settings)
+    _set_posting(settings, refusing, "A great role.\nWe are unable to provide visa sponsorship.")
+
+    listed = {j["id"]: j for j in client.get("/api/jobs").json()}
+    assert listed[refusing]["sponsorship_flag"] == "refused" and listed[silent]["sponsorship_flag"] is None
+    assert "raw_text" not in listed[refusing]  # the list payload does not carry posting text
+
+    detail = client.get(f"/api/jobs/{refusing}").json()
+    assert detail["sponsorship_statement"] == {"level": "refused", "sentences": ["We are unable to provide visa sponsorship."]}
+    assert client.get(f"/api/jobs/{silent}").json()["sponsorship_statement"] is None
+
+    # A warning only: it blocks nothing and changes no stored result.
+    assert client.post(f"/api/applications/{refusing}/action", json={"action": "applied"}).status_code == 200
+    recent = client.get("/api/applications/recent").json()
+    assert recent[0]["sponsorship_flag"] == "refused" and "raw_text" not in recent[0]
+
+
+def test_the_adverts_refusal_sits_beside_a_register_match_and_leaves_stage_and_review_items_alone(client, settings):
+    _seed_sponsor(settings, "Acme Limited")
+    job_id = _seed_job(settings)
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        conn.execute("UPDATE jobs SET employer_name_for_sponsor_check = 'Acme Limited' WHERE id = ?", (job_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    from services.jobs import run_pipeline
+
+    before = run_pipeline(settings, job_id, skip_match=True)
+    _set_posting(settings, job_id, "No visa sponsorship.")
+    after = run_pipeline(settings, job_id, skip_match=True)
+    assert after["sponsor"]["status"] == "confirmed" and after["sponsorship_statement"]["level"] == "refused"
+    assert (after["workflow_stage"], after["unresolved"]) == (before["workflow_stage"], before["unresolved"])

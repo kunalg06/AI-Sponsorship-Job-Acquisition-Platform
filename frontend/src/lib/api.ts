@@ -73,7 +73,10 @@ export type Extraction = {
   salary_raw: string | null;
   employer_name_for_sponsor_check: string | null;
 };
+/** What the advert text itself says: it refuses sponsorship, or asks for a right to work you already hold. */
+export type SponsorshipLevel = "refused" | "right_to_work";
 export type JobRow = {
+  sponsorship_flag: SponsorshipLevel | null;
   id: number;
   job_title: string;
   company_name: string | null;
@@ -98,6 +101,7 @@ export type JobDetail = {
   source: string | null;
   apply_url: string | null;
   extracted: Extraction;
+  sponsorship_statement: { level: SponsorshipLevel; sentences: string[] } | null;
   sponsor: { status: string | null; reason: string | null; matched_name: string | null; rating: string | null; route: string | null; town_city: string | null; county: string | null; checked_at: string | null };
   salary: { text: string | null };
   sponsor_override: { kind: "confirmed" | "not_applicable"; note: string | null; at: string | null } | null;
@@ -135,6 +139,7 @@ export type RecentApplication = {
   applied_at: string;
   sponsor_status: string | null;
   sponsor_override: string | null;
+  sponsorship_flag: SponsorshipLevel | null;
   match_score: number | null;
   folder: string | null;
   documents: (GenDoc & { exists: boolean })[];

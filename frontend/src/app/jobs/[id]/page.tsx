@@ -11,7 +11,7 @@ import { DeleteJobControl } from "@/components/delete-job";
 import { ApplicationActions, DocumentsCard, OutreachCard, SponsorOverrideCard, showsOverride } from "@/components/job-actions";
 import { ErrorState } from "@/components/ui/state";
 import { PostingLink, sourceLabel } from "@/components/source";
-import { SponsorBadge, StageBadge } from "@/components/verdicts";
+import { AdvertBadge, SponsorBadge, StageBadge } from "@/components/verdicts";
 import { api, type JobDetail } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 
@@ -23,6 +23,11 @@ const SPONSOR_SENTENCE: Record<string, string> = {
   skipped: "The sponsor register was not checked for this posting",
 };
 
+const ADVERT_NOTICE = {
+  refused: { tone: "danger", title: "This advert says it will not sponsor", sentence: "the advert says it will not sponsor", note: "Read the wording below and check whether it covers this role before spending time on it." },
+  right_to_work: { tone: "warn", title: "This advert asks for an existing right to work", sentence: "the advert asks for an existing right to work", note: "No offer of sponsorship was recognised in it. If you would need sponsorship, ask the employer before applying." },
+} as const;
+
 /** One plain sentence from facts already on the page. It states what is known and unknown; it never rates the job or claims eligibility. */
 function verdictSentence(j: JobDetail, waiting: boolean) {
   const sponsor = j.sponsor_override
@@ -32,7 +37,8 @@ function verdictSentence(j: JobDetail, waiting: boolean) {
     ? waiting ? "the match is being scored" : "there is no match score"
     : `the match is ${j.match.score}%, ${j.match.score >= j.match.threshold ? "at or above" : "below"} the ${j.match.threshold}% advisory line`;
   const salary = j.salary.text ? `salary as stated: ${j.salary.text}` : "the posting states no salary";
-  return `${sponsor}; ${match}; ${salary}.`;
+  const advert = j.sponsorship_statement ? `; ${ADVERT_NOTICE[j.sponsorship_statement.level].sentence}` : "";
+  return `${sponsor}${advert}; ${match}; ${salary}.`;
 }
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
@@ -99,6 +105,7 @@ export default function JobPage() {
   }
   const j: JobDetail = data;
   const x = j.extracted;
+  const advert = j.sponsorship_statement;
   const waiting = scoring && !gaveUp;
   // While the callout is up, the override lives inside it, next to its reason; otherwise it is its own card.
   const reviewOpen = !waiting && j.unresolved.length > 0;
@@ -110,9 +117,11 @@ export default function JobPage() {
       ? "You marked this as applied. Follow-ups are listed under Applications."
       : j.applied_status === "discarded"
         ? "You discarded this job."
-        : j.unresolved.length > 0
-          ? "Next: resolve the review items below, then decide whether this job is worth applying to."
-          : "Next: read the sponsor and match results below, then generate documents if it is worth your time.";
+        : advert?.level === "refused"
+          ? "Next: read the sponsorship wording quoted below before spending time on this job."
+          : j.unresolved.length > 0
+            ? "Next: resolve the review items below, then decide whether this job is worth applying to."
+            : "Next: read the sponsor and match results below, then generate documents if it is worth your time.";
 
   return (
     <>
@@ -128,6 +137,7 @@ export default function JobPage() {
         <ul className="mt-3 flex flex-wrap items-center gap-2" aria-label="Summary">
           <li><StageBadge stage={j.workflow_stage} /></li>
           <li><SponsorBadge status={j.sponsor.status} override={j.sponsor_override?.kind} /></li>
+          {advert && <li><AdvertBadge flag={advert.level} /></li>}
           <li>{j.match.score === null ? <Badge>{waiting ? "Scoring..." : "Not scored"}</Badge> : <Badge tone={j.match.score >= j.match.threshold ? "ok" : "warn"}>{j.match.score}% match</Badge>}</li>
           <li><Badge>{j.salary.text ? j.salary.text : "Salary not stated"}</Badge></li>
         </ul>
@@ -145,6 +155,14 @@ export default function JobPage() {
       {waiting && (
         <Callout tone="info" title="Scoring this job against your profile" className="mb-4">
           The local model is working. This page refreshes by itself; it can take a minute.
+        </Callout>
+      )}
+
+      {advert && (
+        <Callout tone={ADVERT_NOTICE[advert.level].tone} title={ADVERT_NOTICE[advert.level].title} className="mb-4">
+          {advert.sentences.map((s) => <blockquote key={s} className="my-1 border-l-2 border-border pl-3 text-foreground">{s}</blockquote>)}
+          <p className="mt-1">{ADVERT_NOTICE[advert.level].note}</p>
+          {j.imported.row && <p className="mt-1">This job came from an imported sheet, so the quoted words may be the sheet's notes rather than the employer's advert.</p>}
         </Callout>
       )}
 
