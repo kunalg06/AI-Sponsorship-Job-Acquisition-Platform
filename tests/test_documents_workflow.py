@@ -450,3 +450,165 @@ def test_outreach_retries_with_the_overage_in_the_prompt_then_succeeds(settings,
 
     out = docs.draft_outreach(settings, job_id, channel="linkedin_note", contact_name="Sam", provider=Shrinking())
     assert out["char_count"] == 120
+
+
+# ---- deleting a job (web app only; see spec-delete-job-application)
+
+
+def _rows(settings, table, job_id):
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        return conn.execute(f"SELECT * FROM {table} WHERE job_id = ?", (job_id,)).fetchall()
+    finally:
+        conn.close()
+
+
+def _job_exists(settings, job_id) -> bool:
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        return conn.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone() is not None
+    finally:
+        conn.close()
+
+
+def _audit(settings):
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        return conn.execute("SELECT * FROM mcp_audit_log WHERE action = 'delete' ORDER BY id").fetchall()
+    finally:
+        conn.close()
+
+
+def _files_under(root):
+    return sorted(p for p in root.rglob("*") if p.is_file()) if root.exists() else []
+
+
+@pytest.fixture
+def full_job(settings, job_id):
+    """A job with generated documents, a contact and an outreach draft, so a delete has everything to clean."""
+    docs.generate_documents(settings, job_id, provider=FakeProvider())
+    docs.draft_outreach(settings, job_id, channel="email", contact_name="Sam", provider=FakeProvider(note_len=120))
+    return job_id
+
+
+def test_delete_removes_the_job_its_rows_its_files_and_writes_one_audit_row(settings, full_job):
+    assert _rows(settings, "generated_documents", full_job) and _rows(settings, "contacts", full_job)
+    assert _rows(settings, "outreach_messages", full_job) and _files_under(settings.generated_dir)
+
+    out = docs.delete_job_application(settings, full_job)
+
+    assert out["deleted"] is True and out["job_id"] == full_job and out["company_name"] == "Acme Ltd"
+    assert out["files_removed"] >= 5  # resume and cover letter in two formats, the posting copy, details, the draft
+    assert not _job_exists(settings, full_job)
+    for table in ("generated_documents", "contacts", "outreach_messages"):
+        assert _rows(settings, table, full_job) == []
+    assert _files_under(settings.generated_dir) == []
+    rows = _audit(settings)
+    assert len(rows) == 1
+    row = rows[0]
+    assert (row["job_id"], row["company_name"], row["job_title"], row["result"]) == (full_job, "Acme Ltd", "Data Engineer", "success")
+    assert row["previous_status"] is None and row["applied_at"] is None
+
+
+def test_the_audit_row_holds_no_posting_or_document_text(settings, full_job):
+    docs.delete_job_application(settings, full_job)
+    text = " ".join(str(v) for v in dict(_audit(settings)[0]).values())
+    assert "Data Engineer posting" not in text and "Tailored summary" not in text and "I am keen" not in text
+
+
+def test_a_discarded_job_is_deleted_without_typed_confirmation(settings, full_job):
+    docs.set_application_status(settings, full_job, "discarded")
+    assert docs.delete_job_application(settings, full_job)["deleted"] is True
+    assert _audit(settings)[0]["previous_status"] == "discarded"
+
+
+def test_an_applied_job_needs_its_company_typed_and_nothing_changes_until_then(settings, full_job):
+    docs.set_application_status(settings, full_job, "applied")
+    before = _files_under(settings.generated_dir)
+    for attempt in (None, "", "  ", "Acme", "Some Other Ltd"):
+        with pytest.raises(IntakeError) as caught:
+            docs.delete_job_application(settings, full_job, attempt)
+        assert caught.value.category == "confirmation_required" and "Acme Ltd" in str(caught.value) and not caught.value.retryable
+    assert _job_exists(settings, full_job) and _files_under(settings.generated_dir) == before
+    assert _rows(settings, "generated_documents", full_job) and _audit(settings) == []
+
+    out = docs.delete_job_application(settings, full_job, "  acme LTD ")  # trimmed and case-insensitive
+    assert out["deleted"] is True and not _job_exists(settings, full_job)
+    row = _audit(settings)[0]
+    assert row["previous_status"] == "applied" and row["applied_at"] is not None
+
+
+def test_an_applied_job_with_no_company_is_confirmed_by_its_title(settings):
+    conn = connect_jobs(settings.jobs_db)
+    jid = insert_job(conn, "posting", JobExtraction(job_title="Platform Engineer", is_agency_posting=False))
+    conn.close()
+    docs.set_application_status(settings, jid, "applied")
+    with pytest.raises(IntakeError, match="Platform Engineer"):
+        docs.delete_job_application(settings, jid, "anything")
+    assert docs.delete_job_application(settings, jid, "platform engineer")["deleted"] is True
+
+
+def test_deleting_an_unknown_job_is_a_lookup_error(settings):
+    with pytest.raises(LookupError):
+        docs.delete_job_application(settings, 999)
+    assert _audit(settings) == []
+
+
+def test_a_file_that_cannot_be_removed_stops_the_delete_and_a_retry_completes_it(settings, full_job, monkeypatch):
+    real_rmtree = docs.shutil.rmtree
+
+    def locked(path, *a, **kw):
+        raise PermissionError(13, "The process cannot access the file because it is being used by another process", str(path) + "\\resume.docx")
+
+    monkeypatch.setattr(docs.shutil, "rmtree", locked)
+    with pytest.raises(IntakeError) as caught:
+        docs.delete_job_application(settings, full_job)
+    assert caught.value.category == "file_in_use" and caught.value.retryable and "resume.docx" in str(caught.value)
+    assert _job_exists(settings, full_job) and _rows(settings, "generated_documents", full_job) and _audit(settings) == []
+
+    monkeypatch.setattr(docs.shutil, "rmtree", real_rmtree)
+    assert docs.delete_job_application(settings, full_job)["deleted"] is True
+    assert not _job_exists(settings, full_job) and _files_under(settings.generated_dir) == []
+
+
+def test_files_that_are_already_gone_do_not_block_the_delete(settings, full_job):
+    for path in _files_under(settings.generated_dir):
+        path.unlink()
+    out = docs.delete_job_application(settings, full_job)
+    assert out["deleted"] is True and out["files_removed"] == 0 and not _job_exists(settings, full_job)
+
+
+def test_a_stored_path_outside_the_output_folder_is_never_touched(settings, full_job, tmp_path):
+    outside = tmp_path / "elsewhere" / "precious.docx"
+    outside.parent.mkdir()
+    outside.write_text("keep me")
+    conn = connect_jobs(settings.jobs_db)
+    conn.execute("UPDATE generated_documents SET path = ? WHERE job_id = ?", (str(outside), full_job))
+    conn.commit()
+    conn.close()
+    docs.delete_job_application(settings, full_job)
+    assert outside.read_text() == "keep me" and _rows(settings, "generated_documents", full_job) == []
+
+
+def test_another_jobs_documents_and_folder_are_left_alone(settings, full_job):
+    conn = connect_jobs(settings.jobs_db)
+    other = insert_job(conn, "Other posting", JobExtraction(job_title="ML Engineer", company_name="Beta Ltd", is_agency_posting=False))
+    conn.close()
+    docs.generate_documents(settings, other, provider=FakeProvider())
+    keep = _files_under(settings.generated_dir / f"beta-ltd-ml-engineer-job{other}")
+    assert keep
+
+    docs.delete_job_application(settings, full_job)
+
+    assert _job_exists(settings, other) and _rows(settings, "generated_documents", other)
+    assert _files_under(settings.generated_dir / f"beta-ltd-ml-engineer-job{other}") == keep
+
+
+def test_a_job_that_reuses_the_deleted_ones_id_starts_clean(settings, full_job):
+    docs.delete_job_application(settings, full_job)
+    conn = connect_jobs(settings.jobs_db)
+    reused = insert_job(conn, "New posting", JobExtraction(job_title="Data Engineer", company_name="Acme Ltd", is_agency_posting=False))
+    conn.close()
+    assert reused == full_job  # SQLite hands the id out again: nothing may be waiting for it
+    assert docs.list_documents(settings, reused) == [] and docs.list_outreach(settings, reused) == []
+    assert _files_under(settings.generated_dir) == []

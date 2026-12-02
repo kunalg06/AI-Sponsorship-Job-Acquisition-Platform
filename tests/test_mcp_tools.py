@@ -6,7 +6,7 @@ import mcp_server.tools as tools_module
 import pytest
 
 from jobs.db import connect as connect_jobs
-from jobs.db import insert_job
+from jobs.db import get_job, insert_job
 from jobs.extract import JobExtraction
 from jobs.tracker import APPLIED
 from mcp_server.tools import (
@@ -328,3 +328,44 @@ def test_tools_module_source_contains_no_mcp_import_so_it_stays_importable_witho
             imported_modules.add(node.module)
 
     assert not any(name == "mcp" or name.startswith("mcp.") for name in imported_modules)
+
+
+# ---- audit rows for a job deleted in the web app (spec-delete-job-application)
+
+
+def test_a_deletion_audit_row_rolls_back_with_the_transaction_it_belongs_to(tmp_path):
+    jobs_db = tmp_path / "jobs.db"
+    conn = connect_jobs(jobs_db)
+    job_id = insert_job(conn, "x", JobExtraction(job_title="Engineer", company_name="Acme", is_agency_posting=False))
+    job = get_job(conn, job_id)
+    tools_module.ensure_audit_table(conn)
+    with pytest.raises(RuntimeError):
+        with conn:
+            conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+            tools_module.record_job_deletion(conn, job)
+            raise RuntimeError("the delete failed after the audit row was written")
+    conn.close()
+    assert _audit_rows(jobs_db) == []  # no audit row for a delete that did not happen
+
+    conn = connect_jobs(jobs_db)
+    assert get_job(conn, job_id) is not None
+    with conn:
+        tools_module.record_job_deletion(conn, job)
+    conn.close()
+    (row,) = _audit_rows(jobs_db)
+    assert (row["action"], row["job_id"], row["company_name"], row["job_title"], row["result"]) == ("delete", job_id, "Acme", "Engineer", "success")
+
+
+def test_an_audit_table_from_before_the_deletion_columns_is_upgraded_in_place(tmp_path):
+    jobs_db = tmp_path / "jobs.db"
+    conn = connect_jobs(jobs_db)
+    conn.execute(
+        "CREATE TABLE mcp_audit_log (id INTEGER PRIMARY KEY, timestamp TEXT NOT NULL, job_id INTEGER NOT NULL, "
+        "action TEXT NOT NULL, previous_status TEXT, result TEXT NOT NULL, error TEXT)"
+    )
+    conn.execute("INSERT INTO mcp_audit_log (timestamp, job_id, action, result) VALUES ('2026-01-01', 7, 'applied', 'success')")
+    conn.commit()
+    tools_module.ensure_audit_table(conn)
+    conn.close()
+    rows = _audit_rows(jobs_db)
+    assert [r["action"] for r in rows] == ["applied"] and rows[0]["company_name"] is None  # the old row survives

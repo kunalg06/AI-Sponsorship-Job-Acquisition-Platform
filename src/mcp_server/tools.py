@@ -58,7 +58,10 @@ CREATE TABLE IF NOT EXISTS mcp_audit_log (
     action TEXT NOT NULL,
     previous_status TEXT,
     result TEXT NOT NULL,
-    error TEXT
+    error TEXT,
+    company_name TEXT,
+    job_title TEXT,
+    applied_at TEXT
 );
 """
 
@@ -71,6 +74,32 @@ def _ensure_audit_table(conn: sqlite3.Connection) -> None:
     re-implementing the same column-diffing logic here."""
     conn.executescript(_AUDIT_SCHEMA)
     _ensure_columns(conn, "mcp_audit_log", _AUDIT_SCHEMA)
+
+
+def ensure_audit_table(conn: sqlite3.Connection) -> None:
+    """Public form of `_ensure_audit_table` for the web app. Call it BEFORE opening a transaction:
+    it runs `executescript`, which commits whatever is pending."""
+    _ensure_audit_table(conn)
+
+
+DELETE = "delete"
+
+
+def record_job_deletion(conn: sqlite3.Connection, job: sqlite3.Row) -> None:
+    """One `delete` audit row for a job the user deleted in the web app. It is written on the caller's
+    connection WITHOUT committing, so it exists only if the delete's transaction commits; the caller
+    must have run `ensure_audit_table` first. Stores only who/what/when (job id, company, title, the
+    applied status and date), never posting text or documents. Web app only: it is not an MCP tool."""
+    conn.execute(
+        """
+        INSERT INTO mcp_audit_log (timestamp, job_id, action, previous_status, result, error, company_name, job_title, applied_at)
+        VALUES (?, ?, ?, ?, 'success', NULL, ?, ?, ?)
+        """,
+        (
+            datetime.now(timezone.utc).isoformat(), job["id"], DELETE, job["applied_status"],
+            job["company_name"], job["job_title"], job["applied_at"],
+        ),
+    )
 
 
 def _record_audit(

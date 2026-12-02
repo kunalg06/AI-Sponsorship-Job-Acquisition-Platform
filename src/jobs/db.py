@@ -145,10 +145,12 @@ def expire_stale_jobs(conn: sqlite3.Connection, *, ttl_days: int = JOB_TTL_DAYS)
 
 
 def delete_job(conn: sqlite3.Connection, job_id: int) -> None:
-    """Hard-deletes a single job row - e.g. the "Delete" action next to an
-    applied job once a rejection comes in. One denormalized table means this
-    also clears its reminder state in the same statement; there's no second
-    table to clean up."""
+    """Hard-deletes a single job row and its reminder state, and NOTHING else.
+
+    Do not use this for a delete the user asked for in the app: a job's generated documents, outreach
+    messages and contacts live in other tables keyed by `job_id` (no cascade), and its files are on disk,
+    and ids are reused, so they would attach to the next job. Use
+    `services.documents.delete_job_application`, which removes all of it and audits the delete."""
     with conn:
         conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
 

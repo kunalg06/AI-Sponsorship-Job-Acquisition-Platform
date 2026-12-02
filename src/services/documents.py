@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -35,6 +36,7 @@ from jobs.outreach_db import ensure_schema as ensure_outreach_schema, insert_con
 from jobs.tailor import COVER_PROMPT_VERSION as TAILOR_PROMPT_VERSION, generate_cover_letter, job_block
 from jobs.tracker import REMINDER_DAYS, due_milestone
 from llm_provider import LLMProvider, get_provider
+from mcp_server.tools import ensure_audit_table, record_job_deletion
 from resume.db import connect as connect_profile, get_latest_narrative, get_latest_profile, get_latest_raw_resume_text
 from roadmap import db as roadmap_db
 from services.jobs import IntakeError
@@ -470,6 +472,114 @@ def set_application_status(settings: Settings, job_id: int, action: str) -> dict
     finally:
         conn.close()
     return row
+
+
+# --------------------------------------------------------------------------- delete
+
+def _confirmation_text(job) -> str:
+    """What the user types to delete an applied job: the company, or the job title when there is none."""
+    return (job["company_name"] or "").strip() or (job["job_title"] or "").strip()
+
+
+def _paths_to_delete(settings: Settings, job, document_paths: list[str]) -> tuple[list[Path], list[Path]]:
+    """(loose files, folders) that belong to this job, found from what is stored for it, and never
+    anything outside `generated_dir`. A document row's path is `<job folder>/<hash>/<file>`; the job
+    folder must sit directly in `generated_dir` and end in `-job<id>`. Outreach drafts live in
+    `generated_dir/outreach/job<id>-*`. A row whose path points elsewhere is ignored."""
+    root = settings.generated_dir.resolve()
+    job_id = job["id"]
+    files: list[Path] = []
+    folders: set[Path] = set()
+
+    candidates = [_job_folder(settings, job).resolve()]
+    for raw in document_paths:
+        path = Path(raw).resolve()
+        if root not in path.parents:
+            continue
+        candidates.append(path.parent.parent)
+        files.append(path)
+    for folder in candidates:
+        if folder.parent == root and folder.name.endswith(f"-job{job_id}"):
+            folders.add(folder)
+
+    outreach_root = root / "outreach"
+    if outreach_root.is_dir():
+        for folder in outreach_root.glob(f"job{job_id}-*"):
+            resolved = folder.resolve()
+            if resolved.parent == outreach_root and resolved.is_dir():
+                folders.add(resolved)
+
+    loose = [f for f in files if not any(folder in f.parents for folder in folders)]
+    return loose, sorted(folders)
+
+
+def _remove_job_files(loose: list[Path], folders: list[Path]) -> int:
+    """Delete them, returning how many files were removed. Anything already gone is fine; a file that
+    cannot be removed (for example open in Word) stops everything with a retryable message."""
+    removed = 0
+    for path in loose:
+        if path.is_file():
+            try:
+                path.unlink()
+            except OSError as exc:
+                raise IntakeError(
+                    f"Could not delete {path.name}: {exc.strerror or exc}. Close it if it is open (for example in Word) and try again. Nothing else was changed.",
+                    category="file_in_use", retryable=True,
+                ) from exc
+            removed += 1
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        count = sum(1 for p in folder.rglob("*") if p.is_file())
+        try:
+            shutil.rmtree(folder)
+        except OSError as exc:
+            name = Path(getattr(exc, "filename", None) or folder).name
+            raise IntakeError(
+                f"Could not delete {name}: {exc.strerror or exc}. Close it if it is open (for example in Word) and try again. Nothing else was changed.",
+                category="file_in_use", retryable=True,
+            ) from exc
+        removed += count
+    return removed
+
+
+def delete_job_application(settings: Settings, job_id: int, confirm_text: Optional[str] = None) -> dict:
+    """Permanently delete a job and everything attached to it: its generated-document, outreach and
+    contact rows and their files, and its follow-up reminders (they live on the job row). Web app only
+    (never an MCP tool) and not undoable.
+
+    Order matters. The files go first: if one cannot be removed, nothing in the database has changed and
+    the same call can simply be repeated. Then one transaction deletes every row and writes the audit
+    row. Ids are reused by SQLite, so leaving related rows or files behind would attach them to the next
+    job that gets this id. An applied job needs its company name (or title) typed as `confirm_text`."""
+    conn = _conn(settings)
+    try:
+        ensure_outreach_schema(conn)
+        ensure_audit_table(conn)  # before the transaction: it commits whatever is pending
+        job = get_job(conn, job_id)
+        if job is None:
+            raise LookupError(f"No job with id {job_id}")
+        if job["applied_status"] == "applied":
+            expected = _confirmation_text(job)
+            if (confirm_text or "").strip().casefold() != expected.casefold():
+                raise IntakeError(
+                    f"This job is marked applied. Type \"{expected}\" to confirm that you want to delete it for good.",
+                    category="confirmation_required", retryable=False,
+                )
+        document_paths = [r["path"] for r in conn.execute("SELECT path FROM generated_documents WHERE job_id = ?", (job_id,))]
+        loose, folders = _paths_to_delete(settings, job, document_paths)
+        files_removed = _remove_job_files(loose, folders)
+        with conn:
+            for table in ("generated_documents", "outreach_messages", "contacts"):
+                conn.execute(f"DELETE FROM {table} WHERE job_id = ?", (job_id,))
+            conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+            record_job_deletion(conn, job)
+        return {
+            "deleted": True, "job_id": job_id, "company_name": job["company_name"],
+            "job_title": job["job_title"], "files_removed": files_removed,
+        }
+    finally:
+        conn.close()
 
 
 def list_reminders(settings: Settings) -> list[dict]:

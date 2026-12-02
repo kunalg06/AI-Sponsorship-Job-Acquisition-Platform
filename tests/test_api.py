@@ -312,3 +312,37 @@ def test_rerun_records_a_retryable_match_failure_and_a_later_rerun_recovers(clie
     recovered = client.post(f"/api/jobs/{job_id}/rerun").json()
     assert recovered["stage_error"] is None and recovered["match"]["score"] == 74
     assert _job_count(settings) == 1
+
+
+# ---- delete a job (web only)
+
+
+def test_delete_job_removes_it_and_a_second_attempt_is_a_404(client, settings):
+    job_id = _seed_job(settings)
+    res = client.post(f"/api/jobs/{job_id}/delete", json={})
+    assert res.status_code == 200
+    assert res.json() == {"deleted": True, "job_id": job_id, "company_name": "Acme", "job_title": "Data Engineer", "files_removed": 0}
+    assert client.get(f"/api/jobs/{job_id}").status_code == 404
+    assert client.post(f"/api/jobs/{job_id}/delete", json={}).status_code == 404
+    assert client.post("/api/jobs/999/delete", json={}).status_code == 404
+
+
+def test_deleting_an_applied_job_needs_the_company_typed(client, settings):
+    job_id = _seed_job(settings)
+    assert client.post(f"/api/applications/{job_id}/action", json={"action": "applied"}).status_code == 200
+
+    refused = client.post(f"/api/jobs/{job_id}/delete", json={})
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["category"] == "confirmation_required" and "Acme" in refused.json()["detail"]["message"]
+    assert client.post(f"/api/jobs/{job_id}/delete", json={"confirm_text": "wrong"}).status_code == 409
+    assert client.get(f"/api/jobs/{job_id}").status_code == 200  # still there
+
+    assert client.post(f"/api/jobs/{job_id}/delete", json={"confirm_text": " ACME "}).status_code == 200
+    assert client.get(f"/api/jobs/{job_id}").status_code == 404
+
+
+def test_delete_is_a_post_only_route_so_the_cors_methods_are_unchanged(client, settings):
+    job_id = _seed_job(settings)
+    assert client.delete(f"/api/jobs/{job_id}").status_code == 405
+    assert client.get(f"/api/jobs/{job_id}").status_code == 200
+    assert client.post(f"/api/jobs/{job_id}/delete", json={"confirm_text": "x" * 301}).status_code == 422

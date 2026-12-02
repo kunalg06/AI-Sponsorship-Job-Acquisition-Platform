@@ -218,6 +218,12 @@ The application must not present immigration eligibility as legal advice or impl
   - Undo is recorded in the same audit log as the original action.
   - Undo is available in the web app only; it is not an MCP tool.
   - Undoing a job that is neither applied nor discarded is refused and changes nothing.
+- The user may permanently **delete** a job (applied, discarded or only generated) in the web app, from the Jobs list or the job page. *Added 2026-12-02.*
+  - It removes the job, its generated-document, outreach and contact records, their files under the generated-documents folder, and its follow-up reminders. It cannot be undone.
+  - The user confirms first. An applied job also needs its company name (or job title, when there is no company) typed; the API enforces this too.
+  - A file that cannot be removed (for example open in Word) stops the delete with nothing changed, and the same action can be repeated.
+  - It is recorded in the audit log (job id, company, title, applied status and date, time of deletion), never with the posting or documents.
+  - Delete is available in the web app only; it is not an MCP tool.
 - After Applied, surface follow-up reminders at day 3, day 7, and day 14.
 - Reminders are local notifications/dashboard items with a draft where appropriate; never auto-send.
 - Avoid duplicate reminders when the scheduler runs more than once.
@@ -379,7 +385,7 @@ Generated documents should live under a configurable local output directory, out
   - `check_salary_threshold`
   - `track_application`
   - `list_applications`
-- `track_application` accepts only `applied` and `discarded`. Undo (FR-09) is a web-app action and is deliberately not exposed through MCP, so an autonomous client cannot reverse a decision the user made.
+- `track_application` accepts only `applied` and `discarded`. Undo and delete (FR-09) are web-app actions and are deliberately not exposed through MCP, so an autonomous client cannot reverse a decision the user made or erase a record.
 - Keep MCP wrappers thin and delegate to the same domain/service functions.
 - Do not make MCP a prerequisite for the web UI.
 - Do not duplicate business logic in MCP handlers.

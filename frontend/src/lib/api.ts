@@ -114,6 +114,7 @@ export type ImportReport = {
   unrecognised_columns: string[];
 };
 
+export type DeletedJob = { deleted: boolean; job_id: number; company_name: string | null; job_title: string; files_removed: number };
 export type GenDoc = { id: number; job_id: number; kind: string; model: string; prompt_version: string; filename: string; created_at: string; input_hash: string };
 export type GenResult = { cached: boolean; documents: GenDoc[]; evidence_notes: string[]; portfolio_gaps: string[]; warnings: string[]; notice: string; seconds?: number };
 export type RecentApplication = {
@@ -158,6 +159,8 @@ export const api = {
     post<OutreachMsg>(`/jobs/${id}/outreach`, body),
   outreach: (id: number) => get<OutreachMsg[]>(`/jobs/${id}/outreach`),
   setApplication: (id: number, action: "applied" | "discarded" | "undo") => post<{ applied_status: string }>(`/applications/${id}/action`, { action }),
+  /** Permanent. An applied job also needs the company name (or the title, with no company) as confirmText. */
+  deleteJob: (id: number, confirmText?: string) => post<DeletedJob>(`/jobs/${id}/delete`, { confirm_text: confirmText ?? null }),
   applications: () => get<Application[]>("/applications"),
   reminders: () => get<Reminder[]>("/reminders"),
   completeReminder: (id: number, milestone: number) => post<{ changed: boolean }>(`/applications/${id}/reminders/complete`, { milestone }),

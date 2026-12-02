@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Card, CardTitle } from "@/components/ui/card";
+import { DeleteJobControl } from "@/components/delete-job";
 import { ApplicationActions, DocumentsCard, OutreachCard, SponsorOverrideCard, showsOverride } from "@/components/job-actions";
 import { ErrorState } from "@/components/ui/state";
 import { PostingLink, sourceLabel } from "@/components/source";
@@ -45,6 +46,7 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
 
 export default function JobPage() {
   const id = Number(useParams<{ id: string }>().id);
+  const router = useRouter();
   const { data, error, loading, reload } = useApi(useCallback(() => api.job(id), [id]));
   const [rerunning, setRerunning] = useState(false);
   const [rerunError, setRerunError] = useState<string | null>(null);
@@ -230,6 +232,15 @@ export default function JobPage() {
         <Disclosure title="Original posting text">
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-muted-foreground">{j.raw_text}</pre>
         </Disclosure>
+
+        <Card>
+          <CardTitle>Delete this job</CardTitle>
+          <p className="mb-3 text-sm text-muted-foreground">Permanently removes this job, its generated documents, outreach drafts and reminders from this computer. It cannot be undone.</p>
+          <DeleteJobControl
+            job={{ id: j.id, job_title: x.job_title, company_name: x.company_name, applied_status: j.applied_status }}
+            onDeleted={() => router.push("/jobs")}
+          />
+        </Card>
       </div>
       <p className="mt-4 max-w-prose text-sm text-muted-foreground">{j.disclaimer}</p>
     </>

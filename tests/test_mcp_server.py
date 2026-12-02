@@ -18,3 +18,9 @@ def test_all_four_pipeline_tools_are_registered_on_the_mcpserver_instance():
         "track_application",
         "list_applications",
     }
+
+
+def test_deleting_a_job_is_not_an_mcp_tool_so_an_autonomous_client_cannot_do_it():
+    # Same rule as undo: the web app can delete, an MCP client cannot (spec-delete-job-application).
+    registered = asyncio.run(mcp.list_tools())
+    assert not any("delete" in tool.name or "undo" in tool.name for tool in registered)
