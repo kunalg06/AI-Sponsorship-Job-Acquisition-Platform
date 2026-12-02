@@ -3,6 +3,9 @@ Fake provider and temp databases only."""
 
 from __future__ import annotations
 
+import os
+import sqlite3
+import stat
 from datetime import datetime, timedelta, timezone
 
 import docx
@@ -612,3 +615,116 @@ def test_a_job_that_reuses_the_deleted_ones_id_starts_clean(settings, full_job):
     assert reused == full_job  # SQLite hands the id out again: nothing may be waiting for it
     assert docs.list_documents(settings, reused) == [] and docs.list_outreach(settings, reused) == []
     assert _files_under(settings.generated_dir) == []
+
+
+def test_a_read_only_file_does_not_block_the_delete(settings, full_job):
+    target = next(p for p in _files_under(settings.generated_dir) if p.suffix == ".docx")
+    os.chmod(target, stat.S_IREAD)  # Windows refuses to delete this although nothing has it open
+    assert docs.delete_job_application(settings, full_job)["deleted"] is True
+    assert _files_under(settings.generated_dir) == []
+
+
+def test_a_folder_left_under_an_old_company_name_is_removed_too(settings, full_job):
+    stale = settings.generated_dir / f"oldco-oldrole-job{full_job}" / "abc123" / "resume.docx"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("left behind by a run that changed the company")
+    neighbour = settings.generated_dir / f"oldco-oldrole-job{full_job}1" / "x.docx"  # job 11 is another job
+    neighbour.parent.mkdir(parents=True)
+    neighbour.write_text("job 11's")
+    docs.delete_job_application(settings, full_job)
+    assert not stale.exists() and neighbour.read_text() == "job 11's"
+
+
+def test_a_stored_path_to_another_jobs_file_inside_the_output_folder_is_never_touched(settings, full_job):
+    other = settings.generated_dir / "other-co-other-role-job99" / "h" / "resume.docx"
+    other.parent.mkdir(parents=True)
+    other.write_text("job 99's resume")
+    at_root = settings.generated_dir / "stray.docx"
+    at_root.write_text("a stray file at the root")
+    conn = connect_jobs(settings.jobs_db)
+    conn.execute("UPDATE generated_documents SET path = ? WHERE job_id = ? AND kind = 'resume_docx'", (str(other), full_job))
+    conn.execute("UPDATE generated_documents SET path = ? WHERE job_id = ? AND kind = 'resume_pdf'", (str(at_root), full_job))
+    conn.commit()
+    conn.close()
+    docs.delete_job_application(settings, full_job)
+    assert other.read_text() == "job 99's resume" and at_root.read_text() == "a stray file at the root"
+    assert not _job_exists(settings, full_job)
+
+
+def test_an_applied_job_with_no_company_and_no_title_is_confirmed_by_its_id(settings):
+    conn = connect_jobs(settings.jobs_db)
+    jid = insert_job(conn, "posting", JobExtraction(job_title=" ", is_agency_posting=False))
+    conn.close()
+    docs.set_application_status(settings, jid, "applied")
+    for attempt in (None, "", "   "):
+        with pytest.raises(IntakeError, match=f"job {jid}"):
+            docs.delete_job_application(settings, jid, attempt)
+    assert docs.delete_job_application(settings, jid, f"Job {jid}")["deleted"] is True
+
+
+def test_the_typed_confirmation_ignores_spacing_case_and_accent_form(settings):
+    conn = connect_jobs(settings.jobs_db)
+    jid = insert_job(conn, "posting", JobExtraction(job_title="Engineer", company_name="Caf\u00e9\u00a0 Ltd", is_agency_posting=False))
+    conn.close()
+    docs.set_application_status(settings, jid, "applied")
+    with pytest.raises(IntakeError):
+        docs.delete_job_application(settings, jid, "Cafe Ltd")  # a different name stays different
+    # the browser shows one space; the stored name has a non-breaking space and a space; accents may be typed decomposed
+    assert docs.delete_job_application(settings, jid, "  cafe\u0301 LTD ")["deleted"] is True
+
+
+def test_the_delete_holds_the_write_lock_so_nothing_can_slip_in_before_the_files_go(settings, full_job, monkeypatch):
+    seen = {}
+    real = docs._remove_job_files
+
+    def probe(folders):
+        other = sqlite3.connect(settings.jobs_db, timeout=0)
+        try:
+            other.execute("UPDATE jobs SET applied_status = 'applied' WHERE id = ?", (full_job,))
+            seen["blocked"] = False
+        except sqlite3.OperationalError as exc:
+            seen["blocked"] = "locked" in str(exc)
+        finally:
+            other.close()
+        return real(folders)
+
+    monkeypatch.setattr(docs, "_remove_job_files", probe)
+    docs.delete_job_application(settings, full_job)
+    assert seen == {"blocked": True}
+
+
+def test_a_failed_file_removal_releases_the_lock_and_leaves_the_job_usable(settings, full_job, monkeypatch):
+    def locked(path, *a, **kw):
+        raise PermissionError(13, "in use", str(path) + "\\resume.docx")
+
+    monkeypatch.setattr(docs.shutil, "rmtree", locked)
+    with pytest.raises(IntakeError, match="The job is still here"):
+        docs.delete_job_application(settings, full_job)
+    docs.set_application_status(settings, full_job, "discarded")  # a writer is not stuck behind a dead lock
+    assert _job_exists(settings, full_job) and _audit(settings) == []
+
+
+def test_generation_that_finishes_after_the_job_was_deleted_writes_nothing(settings, job_id):
+    class DeletesWhileWorking(FakeProvider):
+        def generate_structured(self, **kw):
+            if self.calls == 0:
+                docs.delete_job_application(settings, job_id)  # the user deletes the job during the long model call
+            return super().generate_structured(**kw)
+
+    with pytest.raises(docs.JobNotFound):
+        docs.generate_documents(settings, job_id, provider=DeletesWhileWorking())
+    assert not _job_exists(settings, job_id)
+    assert _rows(settings, "generated_documents", job_id) == [] and _files_under(settings.generated_dir) == []
+
+
+def test_every_table_keyed_by_job_id_is_cleaned_by_a_delete(settings, job_id):
+    # A new table with a job_id column must be added to delete_job_application (SQLite reuses ids), or here on purpose.
+    docs.draft_outreach(settings, job_id, channel="email", contact_name="Sam", provider=FakeProvider(note_len=50))
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        keyed = {t for t in tables if "job_id" in [c[1] for c in conn.execute(f"PRAGMA table_info({t})")]}
+    finally:
+        conn.close()
+    # the audit table also has a job_id (created on first use); its rows stay on purpose, as the record of the delete
+    assert keyed - {"mcp_audit_log"} == {"generated_documents", "outreach_messages", "contacts"}

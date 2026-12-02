@@ -84,7 +84,7 @@ class ApplicationActionIn(BaseModel):
 
 class JobDeleteIn(BaseModel):
     # For an applied job: the company name (or the job title when there is no company), typed by the user.
-    confirm_text: Optional[str] = Field(default=None, max_length=300)
+    confirm_text: Optional[str] = Field(default=None, max_length=1000)
 
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
@@ -224,7 +224,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         """Permanently delete a job and everything attached to it. Web app only: not an MCP tool."""
         try:
             return doc_service.delete_job_application(settings, job_id, body.confirm_text)
-        except LookupError as exc:
+        except doc_service.JobNotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except job_service.IntakeError as exc:
             raise _translate(exc) from exc

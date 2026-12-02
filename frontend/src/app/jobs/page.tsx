@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { PostingLink, sourceLabel } from "@/components/source";
@@ -43,6 +43,7 @@ export default function Jobs() {
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [deleting, setDeleting] = useState<number | null>(null);
   const [deletedNote, setDeletedNote] = useState<string | null>(null);
+  const noteRef = useRef<HTMLParagraphElement | null>(null);
 
   // The dashboard links here with ?review=1 so "Need your review" lands on exactly those jobs.
   useEffect(() => {
@@ -129,7 +130,8 @@ export default function Jobs() {
               The sponsor check is approximate or could not be verified, or a check needs your decision. Open the job to resolve it. Under the default order these are listed first.
             </Callout>
           )}
-          {deletedNote && <p role="status" className="mb-3 text-sm text-success">{deletedNote}</p>}
+          {/* Always present, so a screen reader announces the text when it appears. */}
+          <p role="status" ref={noteRef} tabIndex={-1} className={deletedNote ? "mb-3 text-sm text-success" : "sr-only"}>{deletedNote}</p>
           {list.error && <p role="alert" className="text-sm text-danger">{list.error}</p>}
           {list.data && list.data.length === 0 && <p className="text-sm text-muted-foreground">No jobs yet. Paste a posting or import a digest above.</p>}
           {list.data && list.data.length > 0 && (
@@ -208,7 +210,7 @@ export default function Jobs() {
                               <td role="cell" className="py-2 text-xs text-muted-foreground @max-4xl:py-0"><span className="sr-only @4xl:hidden">Added: </span>{new Date(j.created_at).toLocaleDateString("en-GB")}</td>
                               <td role="cell" className="whitespace-nowrap py-2 text-right @max-4xl:ml-auto @max-4xl:py-0">
                                 <Link className="inline-flex min-h-9 items-center px-2 text-sm text-primary underline pointer-coarse:min-h-11" href={`/jobs/${j.id}`} aria-label={`Open ${j.job_title}`}>Open</Link>
-                                <button type="button" onClick={() => { setDeletedNote(null); setDeleting(j.id); }} aria-label={`Delete ${j.job_title}`} aria-expanded={deleting === j.id} className="inline-grid size-9 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-danger pointer-coarse:size-11">
+                                <button type="button" id={`delete-job-${j.id}`} onClick={() => { setDeletedNote(null); setDeleting(j.id); }} aria-label={`Delete ${j.job_title}${j.company_name ? ` at ${j.company_name}` : ""}`} aria-expanded={deleting === j.id} aria-controls={`delete-panel-${j.id}`} className="inline-grid size-9 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-danger pointer-coarse:size-11">
                                   <Trash2 size={16} aria-hidden />
                                 </button>
                               </td>
@@ -233,11 +235,16 @@ export default function Jobs() {
                                 <td role="cell" colSpan={6} className="pb-3 pr-3 pt-2 @max-4xl:block">
                                   <DeleteConfirm
                                     job={j}
-                                    onCancel={() => setDeleting(null)}
+                                    onCancel={() => {
+                                      setDeleting(null);
+                                      requestAnimationFrame(() => document.getElementById(`delete-job-${j.id}`)?.focus()); // back to the row's Delete button
+                                    }}
                                     onDeleted={(result) => {
                                       setDeleting(null);
+                                      setOpen((o) => { const n = new Set(o); n.delete(j.id); return n; }); // ids are reused: a new job must not open pre-expanded
                                       setDeletedNote(`Deleted ${result.job_title}${result.company_name ? ` at ${result.company_name}` : ""}.`);
                                       void list.reload();
+                                      requestAnimationFrame(() => noteRef.current?.focus()); // the row is gone: say so where focus can land
                                     }}
                                   />
                                 </td>

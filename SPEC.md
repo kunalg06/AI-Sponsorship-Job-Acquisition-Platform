@@ -221,7 +221,7 @@ The application must not present immigration eligibility as legal advice or impl
 - The user may permanently **delete** a job (applied, discarded or only generated) in the web app, from the Jobs list or the job page. *Added 2026-12-02.*
   - It removes the job, its generated-document, outreach and contact records, their files under the generated-documents folder, and its follow-up reminders. It cannot be undone.
   - The user confirms first. An applied job also needs its company name (or job title, when there is no company) typed; the API enforces this too.
-  - A file that cannot be removed (for example open in Word) stops the delete with nothing changed, and the same action can be repeated.
+  - A file that cannot be removed (for example open in Word) stops the delete: the job stays in the app (files already removed stay removed), and the same action can be repeated.
   - It is recorded in the audit log (job id, company, title, applied status and date, time of deletion), never with the posting or documents.
   - Delete is available in the web app only; it is not an MCP tool.
 - After Applied, surface follow-up reminders at day 3, day 7, and day 14.
@@ -385,7 +385,7 @@ Generated documents should live under a configurable local output directory, out
   - `check_salary_threshold`
   - `track_application`
   - `list_applications`
-- `track_application` accepts only `applied` and `discarded`. Undo and delete (FR-09) are web-app actions and are deliberately not exposed through MCP, so an autonomous client cannot reverse a decision the user made or erase a record.
+- `track_application` accepts only `applied` and `discarded`. Undo and delete (FR-09) are web-app actions and are deliberately not exposed through MCP, so an MCP client cannot reverse a decision the user made or erase a record. (The typed confirmation guards against mistakes in the app; it is not access control, which this single-user local API does not have.)
 - Keep MCP wrappers thin and delegate to the same domain/service functions.
 - Do not make MCP a prerequisite for the web UI.
 - Do not duplicate business logic in MCP handlers.

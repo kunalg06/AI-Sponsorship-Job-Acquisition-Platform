@@ -16,9 +16,15 @@ export type LlmStatus = {
 
 export class ApiError extends Error {
   retryable: boolean;
-  constructor(message: string, retryable = false) {
+  /** The API's machine-readable reason (for example "confirmation_required"), when it gave one. */
+  category?: string;
+  /** The HTTP status, when the backend answered. */
+  status?: number;
+  constructor(message: string, retryable = false, category?: string, status?: number) {
     super(message);
     this.retryable = retryable;
+    this.category = category;
+    this.status = status;
   }
 }
 
@@ -32,6 +38,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let message = `Backend returned ${res.status} for ${path}`;
     let retryable = false;
+    let category: string | undefined;
     try {
       const body = await res.json();
       const d = body?.detail;
@@ -39,11 +46,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       else if (d?.message) {
         message = d.message;
         retryable = !!d.retryable;
+        category = typeof d.category === "string" ? d.category : undefined;
       } else if (Array.isArray(d) && d[0]?.msg) message = d[0].msg;
     } catch {
       /* keep default message */
     }
-    throw new ApiError(message, retryable);
+    throw new ApiError(message, retryable, category, res.status);
   }
   return (await res.json()) as T;
 }

@@ -14,7 +14,10 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
+import sys
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -263,6 +266,8 @@ def generate_documents(settings: Settings, job_id: int, *, force: bool = False, 
         except SystemExit as exc:
             raise IntakeError(str(exc), category="llm_unavailable", retryable=True) from exc
 
+        if get_job(conn, job_id) is None:  # deleted while the model was working: write nothing
+            raise JobNotFound(f"Job {job_id} was deleted while its documents were being generated")
         job_folder = _job_folder(settings, job)
         _write_company_details(job_folder, job)
         out_dir = job_folder / input_hash[:10]
@@ -306,6 +311,9 @@ def generate_documents(settings: Settings, job_id: int, *, force: bool = False, 
         notes = json.dumps({"evidence_notes": evidence, "portfolio_gaps": missing_skills, "warnings": warnings, "seconds": seconds})
         model = _model_name(provider)
         with conn:
+            if get_job(conn, job_id) is None:  # deleted in the last moments: do not leave files for a reused id
+                _rmtree(job_folder)
+                raise JobNotFound(f"Job {job_id} was deleted while its documents were being generated")
             for kind, path in files:
                 conn.execute(
                     "INSERT INTO generated_documents (job_id, kind, input_hash, model, prompt_version, path, notes, created_at) VALUES (?,?,?,?,?,?,?,?)",
@@ -476,30 +484,45 @@ def set_application_status(settings: Settings, job_id: int, action: str) -> dict
 
 # --------------------------------------------------------------------------- delete
 
+class JobNotFound(LookupError):
+    """No job with that id. A subclass so the delete route can catch exactly this and let any other lookup
+    bug surface as an error instead of being reported as a 404."""
+
+
 def _confirmation_text(job) -> str:
-    """What the user types to delete an applied job: the company, or the job title when there is none."""
-    return (job["company_name"] or "").strip() or (job["job_title"] or "").strip()
+    """What the user types to delete an applied job: the company, else the job title, else `job <id>`.
+    Runs of whitespace (including non-breaking spaces) are collapsed, as a browser shows them."""
+    company = " ".join((job["company_name"] or "").split())
+    title = " ".join((job["job_title"] or "").split())
+    return company or title or f"job {job['id']}"
 
 
-def _paths_to_delete(settings: Settings, job, document_paths: list[str]) -> tuple[list[Path], list[Path]]:
-    """(loose files, folders) that belong to this job, found from what is stored for it, and never
-    anything outside `generated_dir`. A document row's path is `<job folder>/<hash>/<file>`; the job
-    folder must sit directly in `generated_dir` and end in `-job<id>`. Outreach drafts live in
-    `generated_dir/outreach/job<id>-*`. A row whose path points elsewhere is ignored."""
+def _same_confirmation(typed: Optional[str], expected: str) -> bool:
+    def norm(text: str) -> str:
+        return " ".join(unicodedata.normalize("NFC", text).split()).casefold()
+
+    return norm(typed or "") == norm(expected)
+
+
+def _job_folders(settings: Settings, job, document_paths: list[str]) -> list[Path]:
+    """The folders that belong to this job, and nothing else. Only folders directly inside `generated_dir`
+    whose name ends in `-job<id>` (the per-job folder, found from the current name, from each document
+    row's path, and by name so a folder left under an old company/title is found too), and the outreach
+    folders `generated_dir/outreach/job<id>-*`. Never a file named by a stored path, and never anything
+    that resolves outside `generated_dir` (a row, symlink or junction pointing elsewhere is ignored)."""
     root = settings.generated_dir.resolve()
     job_id = job["id"]
-    files: list[Path] = []
     folders: set[Path] = set()
 
     candidates = [_job_folder(settings, job).resolve()]
     for raw in document_paths:
         path = Path(raw).resolve()
-        if root not in path.parents:
-            continue
-        candidates.append(path.parent.parent)
-        files.append(path)
+        if root in path.parents:
+            candidates.append(path.parent.parent)
+    if root.is_dir():
+        candidates.extend(f.resolve() for f in root.glob(f"*-job{job_id}"))
     for folder in candidates:
-        if folder.parent == root and folder.name.endswith(f"-job{job_id}"):
+        if folder.parent == root and folder.name.endswith(f"-job{job_id}") and folder.is_dir():
             folders.add(folder)
 
     outreach_root = root / "outreach"
@@ -508,35 +531,39 @@ def _paths_to_delete(settings: Settings, job, document_paths: list[str]) -> tupl
             resolved = folder.resolve()
             if resolved.parent == outreach_root and resolved.is_dir():
                 folders.add(resolved)
-
-    loose = [f for f in files if not any(folder in f.parents for folder in folders)]
-    return loose, sorted(folders)
+    return sorted(folders)
 
 
-def _remove_job_files(loose: list[Path], folders: list[Path]) -> int:
-    """Delete them, returning how many files were removed. Anything already gone is fine; a file that
-    cannot be removed (for example open in Word) stops everything with a retryable message."""
+def _make_writable_and_retry(func, path, _error) -> None:
+    """A read-only file (for example copied from a read-only template) blocks a Windows delete although
+    nothing has it open: clear the flag and try once more. A file that is really in use fails again."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def _rmtree(folder: Path) -> None:
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=_make_writable_and_retry)
+    else:  # pragma: no cover - `onerror` was replaced by `onexc` in 3.12
+        shutil.rmtree(folder, onerror=_make_writable_and_retry)
+
+
+def _remove_job_files(folders: list[Path]) -> int:
+    """Delete the folders, returning how many files were removed. Folders already gone are fine. A file
+    that cannot be removed (for example open in Word) stops everything with a retryable message; files
+    removed before it stay removed, and the job is still in the app so the same action can be repeated."""
     removed = 0
-    for path in loose:
-        if path.is_file():
-            try:
-                path.unlink()
-            except OSError as exc:
-                raise IntakeError(
-                    f"Could not delete {path.name}: {exc.strerror or exc}. Close it if it is open (for example in Word) and try again. Nothing else was changed.",
-                    category="file_in_use", retryable=True,
-                ) from exc
-            removed += 1
     for folder in folders:
         if not folder.is_dir():
             continue
         count = sum(1 for p in folder.rglob("*") if p.is_file())
         try:
-            shutil.rmtree(folder)
+            _rmtree(folder)
         except OSError as exc:
             name = Path(getattr(exc, "filename", None) or folder).name
             raise IntakeError(
-                f"Could not delete {name}: {exc.strerror or exc}. Close it if it is open (for example in Word) and try again. Nothing else was changed.",
+                f"Could not delete {name}: {exc.strerror or exc}. Close it if it is open (for example in Word) and try again. "
+                "The job is still here, and any files already removed stay removed.",
                 category="file_in_use", retryable=True,
             ) from exc
         removed += count
@@ -548,32 +575,38 @@ def delete_job_application(settings: Settings, job_id: int, confirm_text: Option
     contact rows and their files, and its follow-up reminders (they live on the job row). Web app only
     (never an MCP tool) and not undoable.
 
-    Order matters. The files go first: if one cannot be removed, nothing in the database has changed and
-    the same call can simply be repeated. Then one transaction deletes every row and writes the audit
-    row. Ids are reused by SQLite, so leaving related rows or files behind would attach them to the next
-    job that gets this id. An applied job needs its company name (or title) typed as `confirm_text`."""
+    One write lock is taken first and held to the end, so nothing can change the job between the check
+    and the delete (marking it applied, a document being generated). Then the files go: if one cannot be
+    removed the lock is released with the database untouched and the same call can be repeated. Only
+    then are every row and the audit row written, in the same transaction. Ids are reused by SQLite, so
+    leaving related rows or files behind would attach them to the next job that gets this id. An applied
+    job needs its company name (or title) typed as `confirm_text`."""
     conn = _conn(settings)
     try:
         ensure_outreach_schema(conn)
         ensure_audit_table(conn)  # before the transaction: it commits whatever is pending
-        job = get_job(conn, job_id)
-        if job is None:
-            raise LookupError(f"No job with id {job_id}")
-        if job["applied_status"] == "applied":
-            expected = _confirmation_text(job)
-            if (confirm_text or "").strip().casefold() != expected.casefold():
-                raise IntakeError(
-                    f"This job is marked applied. Type \"{expected}\" to confirm that you want to delete it for good.",
-                    category="confirmation_required", retryable=False,
-                )
-        document_paths = [r["path"] for r in conn.execute("SELECT path FROM generated_documents WHERE job_id = ?", (job_id,))]
-        loose, folders = _paths_to_delete(settings, job, document_paths)
-        files_removed = _remove_job_files(loose, folders)
-        with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            job = get_job(conn, job_id)
+            if job is None:
+                raise JobNotFound(f"No job with id {job_id}")
+            if job["applied_status"] == "applied":
+                expected = _confirmation_text(job)
+                if not _same_confirmation(confirm_text, expected):
+                    raise IntakeError(
+                        f"This job is marked applied. Type \"{expected}\" to confirm that you want to delete it for good.",
+                        category="confirmation_required", retryable=False,
+                    )
+            document_paths = [r["path"] for r in conn.execute("SELECT path FROM generated_documents WHERE job_id = ?", (job_id,))]
+            files_removed = _remove_job_files(_job_folders(settings, job, document_paths))
             for table in ("generated_documents", "outreach_messages", "contacts"):
                 conn.execute(f"DELETE FROM {table} WHERE job_id = ?", (job_id,))
             conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
             record_job_deletion(conn, job)
+        except BaseException:
+            conn.rollback()
+            raise
+        conn.commit()
         return {
             "deleted": True, "job_id": job_id, "company_name": job["company_name"],
             "job_title": job["job_title"], "files_removed": files_removed,

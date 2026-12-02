@@ -341,8 +341,27 @@ def test_deleting_an_applied_job_needs_the_company_typed(client, settings):
     assert client.get(f"/api/jobs/{job_id}").status_code == 404
 
 
-def test_delete_is_a_post_only_route_so_the_cors_methods_are_unchanged(client, settings):
+def test_delete_is_a_post_only_route(client, settings):
     job_id = _seed_job(settings)
-    assert client.delete(f"/api/jobs/{job_id}").status_code == 405
+    assert client.delete(f"/api/jobs/{job_id}").status_code == 405  # the verb is not routed, so CORS stays GET/POST
     assert client.get(f"/api/jobs/{job_id}").status_code == 200
-    assert client.post(f"/api/jobs/{job_id}/delete", json={"confirm_text": "x" * 301}).status_code == 422
+
+
+def test_delete_accepts_a_long_confirmation_but_not_an_absurd_one(client, settings):
+    job_id = _seed_job(settings)
+    assert client.post(f"/api/jobs/{job_id}/delete", json={"confirm_text": "x" * 1001}).status_code == 422
+    assert client.get(f"/api/jobs/{job_id}").status_code == 200
+    assert client.post(f"/api/jobs/{job_id}/delete", json={"confirm_text": "x" * 1000}).status_code == 200
+
+
+def test_a_lookup_bug_inside_delete_is_a_server_error_not_a_404(client, settings, monkeypatch):
+    from services import documents as doc_service
+
+    job_id = _seed_job(settings)
+
+    def broken(*args, **kwargs):
+        raise IndexError("No item with that key")  # what sqlite3.Row raises, and a LookupError subclass
+
+    monkeypatch.setattr(doc_service, "delete_job_application", broken)
+    with pytest.raises(IndexError):
+        client.post(f"/api/jobs/{job_id}/delete", json={})

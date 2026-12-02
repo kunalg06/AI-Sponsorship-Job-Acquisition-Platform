@@ -297,3 +297,9 @@
   summary: The document cache key (`services.documents.compute_input_hash`) does not include the parsed profile, although the cover letter is written from it (`_candidate_summary`).
   evidence: Re-parsing the same resume text can change the profile's summary, skills or years-of-experience figure, but `compute_input_hash` hashes only the resume text, template, posting, company, prompt versions, grounding vocabulary and model, so a cached cover letter is reused with the old profile reading. Pre-existing; found in the 2026-12-02 review of the tailoring-grounding change (PR #28), which no longer reads the profile for the resume rewrite guard.
   status: open
+
+## Deferred from: code review of spec-delete-job-application (2026-12-02)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-delete-job-application.md`
+  summary: `jobs.db.expire_stale_jobs` (opt-in through `JOBS_TTL_DAYS`) and the now-unused `jobs.db.delete_job` delete only the `jobs` row, so a job removed that way leaves its document, outreach and contact rows and its files behind.
+  evidence: No foreign key or cascade exists and SQLite reuses ids, so the leftovers attach to the next job given that id. This predates the delete feature, whose `services.documents.delete_job_application` removes everything and which now warns about it in the `delete_job` docstring. Expiry is off by default (`JOBS_TTL_DAYS` unset or 0), so it only matters if someone turns it on.
