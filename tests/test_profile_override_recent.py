@@ -271,9 +271,9 @@ _CAND = [SourceParagraph(index=4, text="Built a pipeline for processing document
 
 def test_overlong_rewrite_is_sent_back_once_and_applied_when_it_then_fits():
     long = "Built a pipeline for processing documents at scale with many extra words appended here."
-    p = _EditProvider(TargetedEdits(rewrites=[Rewrite(index=4, text=long)], missing_skills=["Go"]), TargetedEdits(rewrites=[Rewrite(index=4, text="Built a document pipeline at scale.")], missing_skills=[]))
+    p = _EditProvider(TargetedEdits(rewrites=[Rewrite(index=4, text=long)], missing_skills=["Data modelling"]), TargetedEdits(rewrites=[Rewrite(index=4, text="Built a document pipeline at scale.")], missing_skills=[]))
     edits, missing, warnings = generate_targeted_edits(_CAND, "JOB\n\n", provider=p)
-    assert edits == {4: "Built a document pipeline at scale."} and missing == ["Go"] and warnings == [] and p.calls == 2
+    assert edits == {4: "Built a document pipeline at scale."} and missing == ["Data modelling"] and warnings == [] and p.calls == 2
 
 
 def test_rewrite_that_stays_too_long_is_dropped_with_a_warning_and_never_applied():

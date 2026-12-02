@@ -28,6 +28,7 @@ from jobs.docx_tailor import (
     select_rewrite_candidates,
     write_plain_docx,
 )
+from jobs.grounding import GROUNDING_VERSION
 from jobs.pdf_export import PdfConversionError, convert_docx_to_pdf
 from jobs.outreach import CHANNELS, LINKEDIN_NOTE_MAX_CHARS, OutreachLengthError, PROMPT_VERSION as OUTREACH_PROMPT_VERSION, draft_outreach_message
 from jobs.outreach_db import ensure_schema as ensure_outreach_schema, insert_contact, insert_outreach_message, list_outreach_messages, mark_outreach_write_failed
@@ -87,10 +88,11 @@ def _model_name(provider) -> str:
 
 
 def compute_input_hash(*, resume_text: str, template_sha: str, job_text: str, company: Optional[str], model: str) -> str:
-    """Everything that changes the output: your resume text and template, the posting,
-    the prompt versions and the model. Same inputs -> same hash -> cached documents."""
+    """Everything that changes the output: your resume text and template, the posting, the prompt
+    versions, the grounding vocabulary and the model. Same inputs -> same hash -> cached documents."""
     payload = json.dumps(
-        [resume_text, template_sha, job_text, company or "", TAILOR_PROMPT_VERSION, DOCX_PROMPT_VERSION, model], ensure_ascii=False
+        [resume_text, template_sha, job_text, company or "", TAILOR_PROMPT_VERSION, DOCX_PROMPT_VERSION, GROUNDING_VERSION, model],
+        ensure_ascii=False,
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -152,14 +154,6 @@ def document_file(settings: Settings, doc_id: int) -> Optional[Path]:
     if root not in path.parents or not path.is_file():
         return None
     return path
-
-
-def _support_text(profile, resume_text: str) -> str:
-    """Everything the candidate honestly has, for the grounding check on resume rewrites: the whole
-    resume plus the parsed profile's own skills, domains, roles and summary."""
-    if profile is None:
-        return resume_text
-    return "\n".join([resume_text, profile.summary, *profile.core_skills, *profile.domains, *profile.past_roles])
 
 
 def _candidate_summary(profile, resume_text: str) -> str:
@@ -254,9 +248,14 @@ def generate_documents(settings: Settings, job_id: int, *, force: bool = False, 
                 job["raw_text"], job["company_name"], _candidate_summary(profile, resume_text), provider=provider
             )
             if template:
+                # The resume is the evidence a rewrite is checked against: its text plus the base template's own
+                # text (the same CV, in case the extracted text is lossy). The parsed profile is a model's
+                # reading of that same text, so it can only add a skill the resume does not show.
+                support_text = "\n".join([resume_text, *(p.text for p in paragraphs)])
                 edits, missing_skills, edit_warnings = generate_targeted_edits(
-                    select_rewrite_candidates(paragraphs, job["raw_text"]), job_block(job["raw_text"], job["company_name"]), provider=provider,
-                    support_text=_support_text(profile, resume_text),
+                    select_rewrite_candidates(paragraphs, job["raw_text"]),
+                    job_block(job["raw_text"], job["company_name"]), provider=provider,
+                    support_text=support_text, posting_text=job["raw_text"],
                 )
                 warnings.extend(edit_warnings)
         except SystemExit as exc:
@@ -308,7 +307,7 @@ def generate_documents(settings: Settings, job_id: int, *, force: bool = False, 
             for kind, path in files:
                 conn.execute(
                     "INSERT INTO generated_documents (job_id, kind, input_hash, model, prompt_version, path, notes, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                    (job_id, kind, input_hash, model, f"{TAILOR_PROMPT_VERSION}+{DOCX_PROMPT_VERSION}", str(path), notes, _now()),
+                    (job_id, kind, input_hash, model, f"{TAILOR_PROMPT_VERSION}+{DOCX_PROMPT_VERSION}+{GROUNDING_VERSION}", str(path), notes, _now()),
                 )
         update_tailoring(
             conn, job_id, tailor_hash=input_hash, evidence_notes=evidence,

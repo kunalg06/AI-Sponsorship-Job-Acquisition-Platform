@@ -46,7 +46,7 @@ from google.genai._gaos.lib import compat_errors as genai_errors
 from pydantic import BaseModel, ValidationError
 
 from jobs.atomic_fs import _fsync_directory
-from jobs.grounding import posting_terms, relevance, unsupported_claims
+from jobs.grounding import merge_gaps, posting_terms, relevance, unsupported_claims
 from jobs.tailor import SHARED_SYSTEM  # same system text as the cover letter call, so Ollama reuses the prompt prefix
 from llm_provider import LLMError, LLMProvider, get_provider
 
@@ -306,7 +306,7 @@ def write_plain_docx(text: str, out_path: str | Path) -> None:
 # returns only the ones it changes, so the output is a few hundred tokens and a rewrite can never
 # touch a heading, a job-title line or contact details.
 
-TARGETED_PROMPT_VERSION = "docx-edits-v4"
+TARGETED_PROMPT_VERSION = "docx-edits-v5"
 MAX_REWRITE_CANDIDATES = 8
 MIN_CANDIDATE_CHARS = 70
 EDITS_MAX_TOKENS = 700
@@ -368,14 +368,20 @@ def generate_targeted_edits(
     *,
     provider: Optional[LLMProvider] = None,
     support_text: Optional[str] = None,
+    posting_text: Optional[str] = None,
 ) -> tuple[dict[int, str], list[str], list[str]]:
     """Returns ({index: new_text}, missing_skills, warnings).
 
-    `support_text` is everything the candidate honestly has (the whole resume plus the parsed profile).
-    A rewrite that introduces a named skill or concept `support_text` does not show is never applied
-    (see `jobs.grounding`), and the skills the posting asks for that `support_text` lacks become the
-    `missing_skills` gap list, computed from the text rather than guessed by the model. Without it,
-    only the offered paragraphs count as support.
+    `support_text` is everything the candidate honestly has (the whole resume text). A rewrite that
+    introduces a named skill or concept `support_text` does not show is never applied (see
+    `jobs.grounding`), and the skills the posting asks for that `support_text` does not confirm by name
+    become the `missing_skills` gap list, computed from the text; the model's own gaps are added only
+    where they name nothing the vocabulary knows. Without `support_text`, only the offered paragraphs
+    count as support.
+
+    `posting_text` is the posting the skills are read from (default: `job_block_text`). The employer's
+    own name is deliberately not removed from it: an employer that shares a skill's name (Cursor, Sentry,
+    Snowflake) shows up as a visible gap the candidate can ignore, never as a hidden real one.
 
     A rewrite longer than its original is never applied (the layout is fixed, so a longer line would
     push the page count): it is sent back once with the exact overshoot, and dropped with a warning if
@@ -384,20 +390,20 @@ def generate_targeted_edits(
         return {}, [], []
     provider = provider or get_provider()
     support = support_text if support_text is not None else " ".join(p.text for p in candidates)
-    supported, unsupported = posting_terms(job_block_text, support)
+    terms = posting_terms(posting_text if posting_text is not None else job_block_text, support)
     lines = "\n".join(
         f"[{p.index}] (limit {len(p.text)} chars; aim for {int(len(p.text) * 0.9)}) {p.text}" for p in candidates
     )
     keyword_guide = ""
-    if supported:
+    if terms.shown:
         keyword_guide += (
             "POSTING KEYWORDS THIS RESUME ALREADY SHOWS (use these exact words where a paragraph genuinely "
-            f"describes that work): {', '.join(supported)}.\n"
+            f"describes that work): {', '.join(terms.shown)}.\n"
         )
-    if unsupported:
+    if terms.absent:
         keyword_guide += (
             "POSTING KEYWORDS THIS RESUME DOES NOT SHOW (never write them and never imply them, even "
-            f"loosely): {', '.join(unsupported)}.\n"
+            f"loosely): {', '.join(terms.absent)}.\n"
         )
     prompt = (
         job_block_text
@@ -414,20 +420,26 @@ def generate_targeted_edits(
     edits: dict[int, str] = {}
     too_long: dict[int, str] = {}
     warnings: list[str] = []
+    rejected: set[int] = set()
 
     def _grounded(index: int, new_text: str) -> bool:
         claims = unsupported_claims(new_text, by_index[index].text, support)
         if claims:
+            rejected.add(index)
             warnings.append(
                 f"A rewrite of paragraph {index} would have claimed {', '.join(claims)}, which your CV does not show, "
                 "so the original wording was kept."
             )
         return not claims
 
+    seen: set[int] = set()
     for r in result.rewrites:
         original = by_index.get(r.index)
+        if original is None or r.index in seen:
+            continue
+        seen.add(r.index)  # the first rewrite of a paragraph is the one considered
         new = " ".join(r.text.split())
-        if original is None or not new or new == original.text.strip():
+        if not new or new == original.text.strip():
             continue
         if not _grounded(r.index, new):
             continue
@@ -448,16 +460,22 @@ def generate_targeted_edits(
             "Return only these paragraphs. Set missing_skills to an empty list.",
             EDITS_MAX_TOKENS,
         )
+        retried: set[int] = set()
         for r in retry.rewrites:
             original = by_index.get(r.index)
             new = " ".join(r.text.split())
-            if original is not None and r.index in too_long and new and len(new) <= len(original.text):
+            if original is None or r.index not in too_long or r.index in retried:
+                continue
+            retried.add(r.index)  # the first retry of a paragraph is the one considered
+            if new and len(new) <= len(original.text):
                 if _grounded(r.index, new):
                     edits[r.index] = new
                     too_long.pop(r.index)
         for i in too_long:
+            if i in rejected:
+                continue  # already told why: the shortened version claimed something the CV does not show
             warnings.append(f"A rewrite of paragraph {i} stayed longer than the original, so the original wording was kept.")
-    # The gap list comes from the text when the posting names anything we can check; the model's own list
-    # (which once called a skill the resume has a "gap") is only the fallback.
+    # Gaps found in the text come first; the model's own list (which once called a skill the resume has a
+    # "gap") only adds skills the vocabulary knows nothing about.
     model_gaps = [s.strip() for s in result.missing_skills if s.strip()]
-    return edits, (unsupported[:5] or model_gaps[:5]), warnings
+    return edits, merge_gaps(terms.gaps, model_gaps, limit=5), warnings

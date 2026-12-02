@@ -55,7 +55,7 @@ class FakeProvider:
         if schema is CoverLetterOut:
             parsed = CoverLetterOut(cover_letter="Dear team,\n\nI am keen.\n\nThanks")
         elif schema is TargetedEdits:
-            parsed = TargetedEdits(rewrites=[Rewrite(index=SUMMARY_INDEX, text="Tailored summary")], missing_skills=["Kubernetes"])
+            parsed = TargetedEdits(rewrites=[Rewrite(index=SUMMARY_INDEX, text="Tailored summary")], missing_skills=["Data modelling"])
         else:
             parsed = OutreachDraft(message="x" * self.note_len)
         return StructuredResult(parsed=parsed, provider="fake", model=self.model, prompt_version=prompt_version)
@@ -97,7 +97,7 @@ def test_generate_creates_valid_drafts_and_history(settings, job_id):
     assert out["cached"] is False and p.calls == 2
     kinds = {d["kind"] for d in out["documents"]}
     assert kinds == {"resume_docx", "resume_pdf", "cover_letter_docx", "cover_letter_pdf"}  # PDFs replace the plain-text copy
-    assert out["portfolio_gaps"] == ["Kubernetes"] and "Nothing has been sent" in out["notice"]
+    assert out["portfolio_gaps"] == ["Data modelling"] and "Nothing has been sent" in out["notice"]
     for d in out["documents"]:
         path = docs.document_file(settings, d["id"])
         assert path is not None and path.stat().st_size > 0
@@ -111,7 +111,7 @@ def test_repeat_generation_uses_cache_and_force_keeps_history(settings, job_id):
     docs.generate_documents(settings, job_id, provider=p)
     again = docs.generate_documents(settings, job_id, provider=p)
     assert again["cached"] is True and p.calls == 2
-    assert again["portfolio_gaps"] == ["Kubernetes"]
+    assert again["portfolio_gaps"] == ["Data modelling"]
     forced = docs.generate_documents(settings, job_id, provider=p, force=True)
     assert forced["cached"] is False and p.calls == 4
     assert len(docs.list_documents(settings, job_id)) == 8  # earlier versions are kept
@@ -127,6 +127,75 @@ def test_changed_resume_or_model_busts_the_cache(settings, job_id):
     other = FakeProvider()
     other.model = "other-model"
     assert docs.generate_documents(settings, job_id, provider=other)["cached"] is False
+
+
+def test_tailoring_is_checked_against_the_resume_text_and_the_whole_posting(settings, monkeypatch):
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        jid = insert_job(conn, "Acme Ltd needs n8n experience. " + "x " * 2000, JobExtraction(job_title="Engineer", company_name="Acme Ltd", is_agency_posting=False))
+    finally:
+        conn.close()
+    seen = {}
+
+    def spy_select(paragraphs, posting_text=None):
+        seen["selected_from"] = posting_text
+        return []
+
+    def spy_edits(candidates, job_block_text, **kwargs):
+        seen.update(kwargs)
+        return {}, [], []
+
+    monkeypatch.setattr(docs, "select_rewrite_candidates", spy_select)
+    monkeypatch.setattr(docs, "generate_targeted_edits", spy_edits)
+    docs.generate_documents(settings, jid, provider=FakeProvider())
+    # the evidence is the resume text plus the template's own text: the fixture's parsed profile lists
+    # "python", which must not count
+    assert seen["support_text"] == "my resume text\nKunal G\nSUMMARY\n" + SUMMARY_TEXT
+    assert seen["posting_text"].startswith("Acme Ltd needs n8n") and seen["selected_from"] == seen["posting_text"]
+
+
+class _ClaimingProvider(FakeProvider):
+    """Rewrites the summary to claim a tool the resume never mentions."""
+
+    def generate_structured(self, *, system, prompt, schema, prompt_version, max_tokens=None):
+        if schema is TargetedEdits:
+            self.calls += 1
+            parsed = TargetedEdits(rewrites=[Rewrite(index=SUMMARY_INDEX, text="Tailored summary using n8n")], missing_skills=[])
+            return StructuredResult(parsed=parsed, provider="fake", model=self.model, prompt_version=prompt_version)
+        return super().generate_structured(system=system, prompt=prompt, schema=schema, prompt_version=prompt_version, max_tokens=max_tokens)
+
+
+def test_a_rewrite_claiming_a_skill_the_resume_lacks_never_reaches_the_document(settings, job_id):
+    out = docs.generate_documents(settings, job_id, provider=_ClaimingProvider())
+    resume = next(d for d in out["documents"] if d["kind"] == "resume_docx")
+    text = [para.text for para in docx.Document(docs.document_file(settings, resume["id"])).paragraphs]
+    assert text == ["Kunal G", "SUMMARY", SUMMARY_TEXT]  # the original wording was kept
+    assert any("n8n" in w and "does not show" in w for w in out["warnings"])
+
+
+def test_the_cache_key_follows_the_resume_rewrite_prompt_version(monkeypatch):
+    kwargs = dict(resume_text="r", template_sha="t", job_text="j", company="c", model="m")
+    before = docs.compute_input_hash(**kwargs)
+    monkeypatch.setattr(docs, "DOCX_PROMPT_VERSION", "docx-edits-next")
+    assert docs.compute_input_hash(**kwargs) != before  # old cached documents are not reused after a prompt change
+
+
+def test_the_stored_document_version_names_the_guard_that_produced_it(settings, job_id):
+    out = docs.generate_documents(settings, job_id, provider=FakeProvider())
+    conn = connect_jobs(settings.jobs_db)
+    try:
+        versions = {r[0] for r in conn.execute("SELECT prompt_version FROM generated_documents")}
+    finally:
+        conn.close()
+    assert versions and all(v.endswith("+" + docs.GROUNDING_VERSION) for v in versions)
+
+
+def test_the_cache_key_follows_the_grounding_vocabulary(monkeypatch):
+    kwargs = dict(resume_text="r", template_sha="t", job_text="j", company="c", model="m")
+    before = docs.compute_input_hash(**kwargs)
+    assert docs.compute_input_hash(**kwargs) == before
+    monkeypatch.setattr(docs, "GROUNDING_VERSION", "a-changed-vocabulary")
+    assert docs.compute_input_hash(**kwargs) != before  # a document made under an older guard is not reused
 
 
 def test_missing_template_still_produces_text_and_cover_letter_with_warning(settings, job_id):

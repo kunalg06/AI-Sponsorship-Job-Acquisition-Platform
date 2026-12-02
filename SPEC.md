@@ -189,11 +189,13 @@ The application must not present immigration eligibility as legal advice or impl
 
 ### FR-07 — Resume and cover-letter tailoring
 
+*Revised 2026-12-02 to match what shipped: a resume rewrite is checked against the resume text only (the saved CV plus the base template's text), not the parsed profile, which is a model's reading of the same text. A rewrite that names a tool, language, platform or AI concept the CV does not show is dropped with a warning. The check covers a fixed vocabulary of named skills; it does not check invented numbers or seniority words. A concept the CV only shows loosely ("agents" for "AI agents") may be used in a rewrite but is still listed as a gap, because the CV does not name it.*
+
 - Generate a role-specific resume, ATS-friendly version, and cover letter.
-- Ground claims in the saved base resume/profile and verified project evidence.
+- Ground claims in the saved base resume and verified project evidence.
 - Where a claim is not supported, flag it as a portfolio/profile gap rather than adding it.
 - Support DOCX output using `python-docx`.
-- Cache generated output using a content hash of the source resume/profile, job description, prompt/template version, and model identity.
+- Cache generated output using a content hash of the source resume/profile, job description, prompt/template version, grounding-guard version, and model identity.
 - Keep previous generated versions and their metadata.
 - Require user review before use or external submission.
 
